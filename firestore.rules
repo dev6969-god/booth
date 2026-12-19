@@ -1,0 +1,343 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLikedPost(data, userId, postId) {
+      return data.userId is string && data.userId == userId &&
+             data.postId is string && data.postId == postId &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidFollowRecord(data, followerId, targetArtistId) {
+      return data.followerId is string && data.followerId == followerId &&
+             data.targetArtistId is string && data.targetArtistId == targetArtistId &&
+             followerId != targetArtistId &&
+             isValidTimestamp(data.createdAt) &&
+             data.keys().hasAll(['followerId', 'targetArtistId', 'createdAt']) &&
+             data.keys().hasOnly(['followerId', 'targetArtistId', 'createdAt']);
+    }
+
+    function isValidArtist(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.username is string && data.username.size() >= 3 && data.username.size() <= 30 &&
+             data.username.matches('^[a-zA-Z0-9_.]+$') &&
+             data.artistName is string && data.artistName.size() >= 1 && data.artistName.size() <= 50 &&
+             data.bio is string && data.bio.size() <= 300 &&
+             data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.preferredGenres is list && data.preferredGenres.size() <= 6 &&
+             (data.preferredGenres.size() == 0 || data.preferredGenres[0] is string) &&
+             (!('avatarData' in data) || (data.avatarData is string && data.avatarData.size() <= 180000)) &&
+             data.approximateLat is number && data.approximateLat >= -90 && data.approximateLat <= 90 &&
+             data.approximateLng is number && data.approximateLng >= -180 && data.approximateLng <= 180 &&
+             data.mapVisible is bool &&
+             data.discoverable is bool &&
+             data.uploadsCount is int && data.uploadsCount >= 0 &&
+             data.totalLikesReceived is int && data.totalLikesReceived >= 0 &&
+             (!('followersCount' in data) || (data.followersCount is int && data.followersCount >= 0)) &&
+             (!('followingCount' in data) || (data.followingCount is int && data.followingCount >= 0)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPost(data) {
+      return data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorUsername is string && data.authorUsername.size() >= 3 && data.authorUsername.size() <= 30 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+             (!('authorAvatarData' in data) || (data.authorAvatarData is string && data.authorAvatarData.size() <= 180000)) &&
+             data.authorCity is string && data.authorCity.size() >= 1 && data.authorCity.size() <= 80 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.mediaType in ['AUDIO', 'VIDEO'] &&
+             data.mimeType in ['audio/mpeg', 'audio/wav', 'audio/x-wav', 'video/mp4'] &&
+             data.mediaUrl is string && data.mediaUrl.size() >= 1 && data.mediaUrl.size() <= 1000 &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 160 &&
+             data.fileSizeBytes is int && data.fileSizeBytes > 0 && data.fileSizeBytes <= 52428800 &&
+             data.durationMs is int && data.durationMs > 0 && data.durationMs <= 180000 &&
+             (!('videoAspectRatio' in data) || (data.videoAspectRatio is number && data.videoAspectRatio >= 0.3 && data.videoAspectRatio <= 3.0)) &&
+             (!('thumbnailData' in data) || (data.thumbnailData is string && data.thumbnailData.size() <= 200000)) &&
+             data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 40 &&
+             data.hashtags is list && data.hashtags.size() <= 10 &&
+             (data.hashtags.size() == 0 || data.hashtags[0] is string) &&
+             data.taggedArtists is list && data.taggedArtists.size() <= 10 &&
+             (data.taggedArtists.size() == 0 || data.taggedArtists[0] is string) &&
+             data.visibility == 'PUBLIC' &&
+             data.likesCount is int && data.likesCount >= 0 &&
+             data.commentsCount is int && data.commentsCount >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidComment(data, postId) {
+      return data.postId is string && data.postId == postId &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorUsername is string && data.authorUsername.size() >= 3 && data.authorUsername.size() <= 30 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+             (!('authorAvatarData' in data) || (data.authorAvatarData is string && data.authorAvatarData.size() <= 180000)) &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 300 &&
+             data.visibility == 'PUBLIC' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- /users/{userId} (Private Account, Liked Index & Following Index) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserAccount(incoming(), userId) &&
+                       incoming().keys().hasAll(['userId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'createdAt', 'updatedAt']);
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserAccount(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /likedPosts/{postId} {
+        allow get: if isOwner(userId) && isValidId(postId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(postId) &&
+                         isValidLikedPost(incoming(), userId, postId) &&
+                         incoming().keys().hasAll(['userId', 'postId', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'postId', 'createdAt']);
+        allow delete: if isOwner(userId) && isValidId(postId);
+      }
+
+      match /following/{targetArtistId} {
+        allow get: if isOwner(userId) && isValidId(targetArtistId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(targetArtistId) &&
+                         isValidFollowRecord(incoming(), userId, targetArtistId) &&
+                         exists(/databases/$(database)/documents/artists/$(targetArtistId));
+        allow delete: if isOwner(userId) && isValidId(targetArtistId);
+      }
+    }
+
+    // --- /artists/{userId} (Public Artist Profile, No PII) ---
+    match /artists/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) &&
+                    (userId == request.auth.uid || resource.data.discoverable == true);
+      allow list: if isSignedIn() &&
+                     (resource.data.userId == request.auth.uid ||
+                      resource.data.discoverable == true ||
+                      resource.data.mapVisible == true);
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidArtist(incoming(), userId) &&
+                       incoming().uploadsCount == 0 &&
+                       incoming().totalLikesReceived == 0 &&
+                       (!('followersCount' in incoming()) || incoming().followersCount == 0) &&
+                       (!('followingCount' in incoming()) || incoming().followingCount == 0) &&
+                       incoming().keys().hasAll([
+                         'userId', 'username', 'artistName', 'bio', 'city',
+                         'category', 'preferredGenres', 'approximateLat',
+                         'approximateLng', 'mapVisible', 'discoverable',
+                         'uploadsCount', 'totalLikesReceived', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'username', 'artistName', 'bio', 'city',
+                         'category', 'preferredGenres', 'avatarData', 'approximateLat',
+                         'approximateLng', 'mapVisible', 'discoverable',
+                         'uploadsCount', 'totalLikesReceived', 'followersCount',
+                         'followingCount', 'createdAt', 'updatedAt'
+                       ]);
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidArtist(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           isOwner(userId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'username', 'artistName', 'bio', 'city', 'category',
+                             'preferredGenres', 'avatarData', 'approximateLat',
+                             'approximateLng', 'mapVisible', 'discoverable',
+                             'uploadsCount', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           isOwner(userId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['followingCount', 'updatedAt']) &&
+                           (
+                             incoming().followingCount == (('followingCount' in existing() ? existing().followingCount : 0) + 1) ||
+                             (('followingCount' in existing() ? existing().followingCount : 0) > 0 &&
+                              incoming().followingCount == existing().followingCount - 1)
+                           )
+                         ) ||
+                         (
+                           existing().discoverable == true &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['totalLikesReceived', 'updatedAt']) &&
+                           (
+                             incoming().totalLikesReceived == existing().totalLikesReceived + 1 ||
+                             (existing().totalLikesReceived > 0 && incoming().totalLikesReceived == existing().totalLikesReceived - 1)
+                           )
+                         ) ||
+                         (
+                           existing().discoverable == true &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt']) &&
+                           (
+                             incoming().followersCount == (('followersCount' in existing() ? existing().followersCount : 0) + 1) ||
+                             (('followersCount' in existing() ? existing().followersCount : 0) > 0 &&
+                              incoming().followersCount == existing().followersCount - 1)
+                           )
+                         )
+                       );
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /followers/{followerId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(followerId);
+        allow list: if isSignedIn() && isValidId(userId);
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(followerId) &&
+                         request.auth.uid == followerId &&
+                         isValidFollowRecord(incoming(), followerId, userId) &&
+                         exists(/databases/$(database)/documents/artists/$(userId));
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(followerId) &&
+                         (request.auth.uid == followerId || request.auth.uid == userId);
+      }
+    }
+
+    // --- /posts/{postId} (Uploaded Audio & Video Content) ---
+    match /posts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId) &&
+                    (resource.data.authorId == request.auth.uid || resource.data.visibility == 'PUBLIC');
+      allow list: if isSignedIn() &&
+                     (resource.data.authorId == request.auth.uid || resource.data.visibility == 'PUBLIC');
+      allow create: if isSignedIn() &&
+                       isValidId(postId) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().likesCount == 0 &&
+                       incoming().commentsCount == 0 &&
+                       isValidPost(incoming()) &&
+                       incoming().keys().hasAll([
+                         'authorId', 'authorUsername', 'authorName', 'authorCity',
+                         'title', 'description', 'mediaType', 'mimeType', 'mediaUrl',
+                         'fileName', 'fileSizeBytes', 'durationMs', 'genre',
+                         'hashtags', 'taggedArtists', 'visibility',
+                         'likesCount', 'commentsCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'authorId', 'authorUsername', 'authorName', 'authorAvatarData',
+                         'authorCity', 'title', 'description', 'mediaType', 'mimeType',
+                         'mediaUrl', 'fileName', 'fileSizeBytes', 'durationMs',
+                         'videoAspectRatio', 'thumbnailData', 'genre', 'hashtags',
+                         'taggedArtists', 'visibility', 'likesCount', 'commentsCount',
+                         'createdAt', 'updatedAt'
+                       ]);
+      allow update: if isSignedIn() &&
+                       isValidId(postId) &&
+                       isValidPost(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           existing().authorId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'title', 'description', 'genre', 'hashtags',
+                             'taggedArtists', 'thumbnailData', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().visibility == 'PUBLIC' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
+                           (
+                             incoming().likesCount == existing().likesCount + 1 ||
+                             (existing().likesCount > 0 && incoming().likesCount == existing().likesCount - 1)
+                           )
+                         ) ||
+                         (
+                           existing().visibility == 'PUBLIC' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt']) &&
+                           (
+                             incoming().commentsCount == existing().commentsCount + 1 ||
+                             (existing().commentsCount > 0 && incoming().commentsCount == existing().commentsCount - 1)
+                           )
+                         )
+                       );
+      allow delete: if isSignedIn() && isValidId(postId) && resource.data.authorId == request.auth.uid;
+
+      match /likes/{likerId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(likerId) && request.auth.uid == likerId;
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isSignedIn() &&
+                         isValidId(postId) &&
+                         isValidId(likerId) &&
+                         request.auth.uid == likerId &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().postId == postId &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         incoming().keys().hasAll(['userId', 'postId', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'postId', 'createdAt']) &&
+                         exists(/databases/$(database)/documents/posts/$(postId));
+        allow delete: if isSignedIn() && isValidId(postId) && isValidId(likerId) && request.auth.uid == likerId;
+      }
+
+      match /comments/{commentId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(commentId) &&
+                      (resource.data.authorId == request.auth.uid || resource.data.visibility == 'PUBLIC');
+        allow list: if isSignedIn() &&
+                       (resource.data.authorId == request.auth.uid || resource.data.visibility == 'PUBLIC');
+        allow create: if isSignedIn() &&
+                         isValidId(postId) &&
+                         isValidId(commentId) &&
+                         incoming().authorId == request.auth.uid &&
+                         isValidComment(incoming(), postId) &&
+                         incoming().keys().hasAll([
+                           'postId', 'authorId', 'authorUsername', 'authorName',
+                           'text', 'visibility', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'postId', 'authorId', 'authorUsername', 'authorName',
+                           'authorAvatarData', 'text', 'visibility', 'createdAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/posts/$(postId));
+        allow delete: if isSignedIn() && isValidId(postId) && isValidId(commentId) &&
+                         (resource.data.authorId == request.auth.uid ||
+                          get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid);
+      }
+    }
+  }
+}

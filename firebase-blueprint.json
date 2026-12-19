@@ -1,0 +1,212 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private authenticated user metadata isolated from public artist profiles.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "email": { "type": "string", "description": "Private email address visible only to owner." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "createdAt", "updatedAt"]
+    },
+    "LikedPost": {
+      "title": "LikedPost",
+      "description": "Per-user liked post index for fast feed heart state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "postId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "postId", "createdAt"]
+    },
+    "FollowingArtist": {
+      "title": "FollowingArtist",
+      "description": "Per-user index of followed independent artists.",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string" },
+        "targetArtistId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerId", "targetArtistId", "createdAt"]
+    },
+    "ArtistFollower": {
+      "title": "ArtistFollower",
+      "description": "Follower marker scoped to a target artist and follower UID.",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string" },
+        "targetArtistId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerId", "targetArtistId", "createdAt"]
+    },
+    "ArtistProfile": {
+      "title": "ArtistProfile",
+      "description": "Public independent artist profile with approximate city coordinates and map visibility opt-out.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "artistName": { "type": "string" },
+        "bio": { "type": "string" },
+        "city": { "type": "string" },
+        "category": { "type": "string" },
+        "preferredGenres": { "type": "array" },
+        "avatarData": { "type": "string" },
+        "approximateLat": { "type": "number" },
+        "approximateLng": { "type": "number" },
+        "mapVisible": { "type": "boolean" },
+        "discoverable": { "type": "boolean" },
+        "uploadsCount": { "type": "integer" },
+        "totalLikesReceived": { "type": "integer" },
+        "followersCount": { "type": "integer" },
+        "followingCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "username",
+        "artistName",
+        "bio",
+        "city",
+        "category",
+        "preferredGenres",
+        "approximateLat",
+        "approximateLng",
+        "mapVisible",
+        "discoverable",
+        "uploadsCount",
+        "totalLikesReceived",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MediaPost": {
+      "title": "MediaPost",
+      "description": "Original audio or video upload by an independent artist (max 3 minutes).",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorUsername": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorAvatarData": { "type": "string" },
+        "authorCity": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["AUDIO", "VIDEO"] },
+        "mimeType": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "fileName": { "type": "string" },
+        "fileSizeBytes": { "type": "integer" },
+        "durationMs": { "type": "integer" },
+        "videoAspectRatio": { "type": "number" },
+        "thumbnailData": { "type": "string" },
+        "genre": { "type": "string" },
+        "hashtags": { "type": "array" },
+        "taggedArtists": { "type": "array" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorId",
+        "authorUsername",
+        "authorName",
+        "authorCity",
+        "title",
+        "description",
+        "mediaType",
+        "mimeType",
+        "mediaUrl",
+        "fileName",
+        "fileSizeBytes",
+        "durationMs",
+        "genre",
+        "hashtags",
+        "taggedArtists",
+        "visibility",
+        "likesCount",
+        "commentsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PostLike": {
+      "title": "PostLike",
+      "description": "Individual like record scoped to a post and liker UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "postId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "postId", "createdAt"]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Comment on an artist upload.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorUsername": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorAvatarData": { "type": "string" },
+        "text": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "postId",
+        "authorId",
+        "authorUsername",
+        "authorName",
+        "text",
+        "visibility",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account document (PII isolated to owner)."
+    },
+    "/users/{userId}/likedPosts/{postId}": {
+      "schema": { "$ref": "#/entities/LikedPost" },
+      "description": "Index of post IDs liked by the authenticated user."
+    },
+    "/users/{userId}/following/{targetArtistId}": {
+      "schema": { "$ref": "#/entities/FollowingArtist" },
+      "description": "Index of artist IDs followed by the authenticated user."
+    },
+    "/artists/{userId}": {
+      "schema": { "$ref": "#/entities/ArtistProfile" },
+      "description": "Public artist profiles with approximate city coordinates and map opt-out."
+    },
+    "/artists/{artistId}/followers/{followerId}": {
+      "schema": { "$ref": "#/entities/ArtistFollower" },
+      "description": "Follower records for an artist."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/MediaPost" },
+      "description": "Uploaded audio and video posts by independent artists."
+    },
+    "/posts/{postId}/likes/{likerId}": {
+      "schema": { "$ref": "#/entities/PostLike" },
+      "description": "Per-user like markers for a post."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Comments on a post."
+    }
+  }
+}

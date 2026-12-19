@@ -1,0 +1,6 @@
+{
+  "name": "BOOTH",
+  "description": "Your Art. Your People. Your Booth. Social platform for independent artists to share original music and videos and discover nearby creators.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

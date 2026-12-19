@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="booth_background">#08080A</color>
+    <color name="purple_200">#FFC084FC</color>
+    <color name="purple_500">#FFA039FC</color>
+    <color name="purple_700">#FF3A1B55</color>
+    <color name="teal_200">#FFFAF0EC</color>
+    <color name="teal_700">#FFAAA39F</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFAF0EC</color>
+</resources>
