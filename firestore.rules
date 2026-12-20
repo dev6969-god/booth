@@ -32,6 +32,17 @@ service cloud.firestore {
       return ts is timestamp && ts <= request.time;
     }
 
+    function isValidRating(v) {
+      return v is int && v >= 1 && v <= 5;
+    }
+
+    function isVisiblePostData(data) {
+      return data.authorId == request.auth.uid ||
+             data.visibility == 'PUBLIC' ||
+             data.visibility == 'COMMUNITY' ||
+             ('allowedListenerIds' in data && request.auth.uid in data.allowedListenerIds);
+    }
+
     function isValidUserAccount(data, userId) {
       return data.userId is string && data.userId == userId &&
              (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
@@ -39,10 +50,20 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
-    function isValidLikedPost(data, userId, postId) {
+    function isValidUserPostRef(data, userId, postId) {
       return data.userId is string && data.userId == userId &&
              data.postId is string && data.postId == postId &&
              isValidTimestamp(data.createdAt);
+    }
+
+    function isValidPlaylist(data, userId) {
+      return data.ownerId is string && data.ownerId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.description is string && data.description.size() <= 200 &&
+             data.postIds is list && data.postIds.size() <= 100 &&
+             (data.postIds.size() == 0 || data.postIds[0] is string) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
     }
 
     function isValidFollowRecord(data, followerId, targetArtistId) {
@@ -62,9 +83,13 @@ service cloud.firestore {
              data.bio is string && data.bio.size() <= 300 &&
              data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
              data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             (!('accountType' in data) || data.accountType in ['LISTENER', 'ARTIST', 'PRODUCER', 'BOTH']) &&
              data.preferredGenres is list && data.preferredGenres.size() <= 6 &&
              (data.preferredGenres.size() == 0 || data.preferredGenres[0] is string) &&
              (!('avatarData' in data) || (data.avatarData is string && data.avatarData.size() <= 180000)) &&
+             (!('coverArtData' in data) || (data.coverArtData is string && data.coverArtData.size() <= 200000)) &&
+             (!('youtubeLinks' in data) || (data.youtubeLinks is list && data.youtubeLinks.size() <= 5 &&
+               (data.youtubeLinks.size() == 0 || data.youtubeLinks[0] is string))) &&
              data.approximateLat is number && data.approximateLat >= -90 && data.approximateLat <= 90 &&
              data.approximateLng is number && data.approximateLng >= -180 && data.approximateLng <= 180 &&
              data.mapVisible is bool &&
@@ -86,6 +111,7 @@ service cloud.firestore {
              data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
              data.description is string && data.description.size() <= 500 &&
              data.mediaType in ['AUDIO', 'VIDEO'] &&
+             (!('trackType' in data) || data.trackType in ['UNRELEASED', 'DEMO', 'ALT_VERSION', 'HOOK', 'INSTRUMENTAL', 'BEAT', 'EXPERIMENTAL', 'VIDEO']) &&
              data.mimeType in ['audio/mpeg', 'audio/wav', 'audio/x-wav', 'video/mp4'] &&
              data.mediaUrl is string && data.mediaUrl.size() >= 1 && data.mediaUrl.size() <= 1000 &&
              data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 160 &&
@@ -98,9 +124,16 @@ service cloud.firestore {
              (data.hashtags.size() == 0 || data.hashtags[0] is string) &&
              data.taggedArtists is list && data.taggedArtists.size() <= 10 &&
              (data.taggedArtists.size() == 0 || data.taggedArtists[0] is string) &&
-             data.visibility == 'PUBLIC' &&
+             data.visibility in ['PUBLIC', 'COMMUNITY', 'PRIVATE'] &&
+             (!('allowedListenerIds' in data) || (data.allowedListenerIds is list && data.allowedListenerIds.size() <= 50)) &&
+             (!('feedbackPreferences' in data) || (data.feedbackPreferences is list && data.feedbackPreferences.size() <= 10)) &&
+             (!('rightsConfirmed' in data) || data.rightsConfirmed is bool) &&
+             (!('editionId' in data) || (data.editionId is string && data.editionId.size() <= 40)) &&
              data.likesCount is int && data.likesCount >= 0 &&
              data.commentsCount is int && data.commentsCount >= 0 &&
+             (!('savesCount' in data) || (data.savesCount is int && data.savesCount >= 0)) &&
+             (!('feedbackCount' in data) || (data.feedbackCount is int && data.feedbackCount >= 0)) &&
+             (!('playsCount' in data) || (data.playsCount is int && data.playsCount >= 0)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -111,12 +144,78 @@ service cloud.firestore {
              data.authorUsername is string && data.authorUsername.size() >= 3 && data.authorUsername.size() <= 30 &&
              data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
              (!('authorAvatarData' in data) || (data.authorAvatarData is string && data.authorAvatarData.size() <= 180000)) &&
+             (!('parentCommentId' in data) || (data.parentCommentId is string && data.parentCommentId.size() <= 128)) &&
              data.text is string && data.text.size() >= 1 && data.text.size() <= 300 &&
              data.visibility == 'PUBLIC' &&
              isValidTimestamp(data.createdAt);
     }
 
-    // --- /users/{userId} (Private Account, Liked Index & Following Index) ---
+    function isValidFeedback(data, postId, reviewerId) {
+      return data.postId is string && data.postId == postId &&
+             data.reviewerId is string && data.reviewerId == reviewerId &&
+             data.reviewerUsername is string && data.reviewerUsername.size() >= 3 && data.reviewerUsername.size() <= 30 &&
+             data.reviewerName is string && data.reviewerName.size() >= 1 && data.reviewerName.size() <= 50 &&
+             isValidRating(data.overallAppeal) &&
+             isValidRating(data.hookQuality) &&
+             isValidRating(data.production) &&
+             isValidRating(data.lyrics) &&
+             isValidRating(data.replayInterest) &&
+             data.listeningPreference is string && data.listeningPreference.size() >= 1 && data.listeningPreference.size() <= 40 &&
+             data.comment is string && data.comment.size() <= 500 &&
+             data.visibility == 'PUBLIC' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDropVote(data, postId, voterId) {
+      return data.postId is string && data.postId == postId &&
+             data.voterId is string && data.voterId == voterId &&
+             data.editionId is string && data.editionId.size() >= 1 && data.editionId.size() <= 40 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 50 &&
+             data.visibility == 'PUBLIC' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidCommunityPost(data) {
+      return data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorUsername is string && data.authorUsername.size() >= 3 && data.authorUsername.size() <= 30 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+             (!('authorAvatarData' in data) || (data.authorAvatarData is string && data.authorAvatarData.size() <= 180000)) &&
+             data.room is string && data.room.size() >= 1 && data.room.size() <= 50 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 800 &&
+             (!('attachedPostId' in data) || (data.attachedPostId is string && data.attachedPostId.size() <= 128)) &&
+             (!('attachedPostTitle' in data) || (data.attachedPostTitle is string && data.attachedPostTitle.size() <= 100)) &&
+             (!('attachedPostGenre' in data) || (data.attachedPostGenre is string && data.attachedPostGenre.size() <= 40)) &&
+             (!('attachedPostMediaType' in data) || data.attachedPostMediaType in ['AUDIO', 'VIDEO']) &&
+             data.visibility == 'PUBLIC' &&
+             data.likesCount is int && data.likesCount >= 0 &&
+             data.repliesCount is int && data.repliesCount >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCommunityReply(data, communityPostId) {
+      return data.communityPostId is string && data.communityPostId == communityPostId &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorUsername is string && data.authorUsername.size() >= 3 && data.authorUsername.size() <= 30 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+             (!('authorAvatarData' in data) || (data.authorAvatarData is string && data.authorAvatarData.size() <= 180000)) &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 400 &&
+             data.visibility == 'PUBLIC' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidReport(data) {
+      return data.reporterId is string && data.reporterId == request.auth.uid &&
+             data.targetType in ['POST', 'COMMENT', 'COMMUNITY_POST', 'ARTIST'] &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             data.reason in ['COPYRIGHT', 'IMPERSONATION', 'SPAM', 'HARASSMENT', 'OTHER'] &&
+             data.details is string && data.details.size() <= 800 &&
+             data.status == 'SUBMITTED' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- /users/{userId} (Private Account, Liked, Saved, Playlists, Following) ---
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow create: if isOwner(userId) &&
@@ -137,10 +236,49 @@ service cloud.firestore {
         allow list: if isOwner(userId);
         allow create: if isOwner(userId) &&
                          isValidId(postId) &&
-                         isValidLikedPost(incoming(), userId, postId) &&
+                         isValidUserPostRef(incoming(), userId, postId) &&
                          incoming().keys().hasAll(['userId', 'postId', 'createdAt']) &&
                          incoming().keys().hasOnly(['userId', 'postId', 'createdAt']);
         allow delete: if isOwner(userId) && isValidId(postId);
+      }
+
+      match /savedPosts/{postId} {
+        allow get: if isOwner(userId) && isValidId(postId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(postId) &&
+                         isValidUserPostRef(incoming(), userId, postId) &&
+                         incoming().keys().hasAll(['userId', 'postId', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'postId', 'createdAt']);
+        allow delete: if isOwner(userId) && isValidId(postId);
+      }
+
+      match /likedCommunityPosts/{postId} {
+        allow get: if isOwner(userId) && isValidId(postId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(postId) &&
+                         isValidUserPostRef(incoming(), userId, postId) &&
+                         incoming().keys().hasAll(['userId', 'postId', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'postId', 'createdAt']);
+        allow delete: if isOwner(userId) && isValidId(postId);
+      }
+
+      match /playlists/{playlistId} {
+        allow get: if isOwner(userId) && isValidId(playlistId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(playlistId) &&
+                         isValidPlaylist(incoming(), userId) &&
+                         incoming().keys().hasAll(['ownerId', 'name', 'description', 'postIds', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerId', 'name', 'description', 'postIds', 'createdAt', 'updatedAt']);
+        allow update: if isOwner(userId) &&
+                         isValidId(playlistId) &&
+                         isValidPlaylist(incoming(), userId) &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'postIds', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(playlistId);
       }
 
       match /following/{targetArtistId} {
@@ -154,7 +292,7 @@ service cloud.firestore {
       }
     }
 
-    // --- /artists/{userId} (Public Artist Profile, No PII) ---
+    // --- /artists/{userId} (Public Artist/Listener Profile, No PII) ---
     match /artists/{userId} {
       allow get: if isSignedIn() && isValidId(userId) &&
                     (userId == request.auth.uid || resource.data.discoverable == true);
@@ -177,7 +315,8 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'username', 'artistName', 'bio', 'city',
-                         'category', 'preferredGenres', 'avatarData', 'approximateLat',
+                         'category', 'accountType', 'preferredGenres', 'avatarData',
+                         'coverArtData', 'youtubeLinks', 'approximateLat',
                          'approximateLng', 'mapVisible', 'discoverable',
                          'uploadsCount', 'totalLikesReceived', 'followersCount',
                          'followingCount', 'createdAt', 'updatedAt'
@@ -192,7 +331,8 @@ service cloud.firestore {
                            isOwner(userId) &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'username', 'artistName', 'bio', 'city', 'category',
-                             'preferredGenres', 'avatarData', 'approximateLat',
+                             'accountType', 'preferredGenres', 'avatarData',
+                             'coverArtData', 'youtubeLinks', 'approximateLat',
                              'approximateLng', 'mapVisible', 'discoverable',
                              'uploadsCount', 'updatedAt'
                            ])
@@ -242,15 +382,16 @@ service cloud.firestore {
 
     // --- /posts/{postId} (Uploaded Audio & Video Content) ---
     match /posts/{postId} {
-      allow get: if isSignedIn() && isValidId(postId) &&
-                    (resource.data.authorId == request.auth.uid || resource.data.visibility == 'PUBLIC');
-      allow list: if isSignedIn() &&
-                     (resource.data.authorId == request.auth.uid || resource.data.visibility == 'PUBLIC');
+      allow get: if isSignedIn() && isValidId(postId) && isVisiblePostData(resource.data);
+      allow list: if isSignedIn() && isVisiblePostData(resource.data);
       allow create: if isSignedIn() &&
                        isValidId(postId) &&
                        incoming().authorId == request.auth.uid &&
                        incoming().likesCount == 0 &&
                        incoming().commentsCount == 0 &&
+                       (!('savesCount' in incoming()) || incoming().savesCount == 0) &&
+                       (!('feedbackCount' in incoming()) || incoming().feedbackCount == 0) &&
+                       (!('playsCount' in incoming()) || incoming().playsCount == 0) &&
                        isValidPost(incoming()) &&
                        incoming().keys().hasAll([
                          'authorId', 'authorUsername', 'authorName', 'authorCity',
@@ -261,11 +402,13 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'authorId', 'authorUsername', 'authorName', 'authorAvatarData',
-                         'authorCity', 'title', 'description', 'mediaType', 'mimeType',
-                         'mediaUrl', 'fileName', 'fileSizeBytes', 'durationMs',
+                         'authorCity', 'title', 'description', 'mediaType', 'trackType',
+                         'mimeType', 'mediaUrl', 'fileName', 'fileSizeBytes', 'durationMs',
                          'videoAspectRatio', 'thumbnailData', 'genre', 'hashtags',
-                         'taggedArtists', 'visibility', 'likesCount', 'commentsCount',
-                         'createdAt', 'updatedAt'
+                         'taggedArtists', 'visibility', 'allowedListenerIds',
+                         'feedbackPreferences', 'rightsConfirmed', 'editionId',
+                         'likesCount', 'commentsCount', 'savesCount', 'feedbackCount',
+                         'playsCount', 'createdAt', 'updatedAt'
                        ]);
       allow update: if isSignedIn() &&
                        isValidId(postId) &&
@@ -276,12 +419,13 @@ service cloud.firestore {
                          (
                            existing().authorId == request.auth.uid &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'title', 'description', 'genre', 'hashtags',
-                             'taggedArtists', 'thumbnailData', 'updatedAt'
+                             'title', 'description', 'genre', 'trackType', 'hashtags',
+                             'taggedArtists', 'thumbnailData', 'visibility',
+                             'allowedListenerIds', 'feedbackPreferences', 'editionId', 'updatedAt'
                            ])
                          ) ||
                          (
-                           existing().visibility == 'PUBLIC' &&
+                           existing().visibility in ['PUBLIC', 'COMMUNITY'] &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
                            (
                              incoming().likesCount == existing().likesCount + 1 ||
@@ -289,12 +433,35 @@ service cloud.firestore {
                            )
                          ) ||
                          (
-                           existing().visibility == 'PUBLIC' &&
+                           existing().visibility in ['PUBLIC', 'COMMUNITY'] &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt']) &&
                            (
                              incoming().commentsCount == existing().commentsCount + 1 ||
                              (existing().commentsCount > 0 && incoming().commentsCount == existing().commentsCount - 1)
                            )
+                         ) ||
+                         (
+                           existing().visibility in ['PUBLIC', 'COMMUNITY'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['savesCount', 'updatedAt']) &&
+                           (
+                             incoming().savesCount == (('savesCount' in existing() ? existing().savesCount : 0) + 1) ||
+                             (('savesCount' in existing() ? existing().savesCount : 0) > 0 &&
+                              incoming().savesCount == existing().savesCount - 1)
+                           )
+                         ) ||
+                         (
+                           existing().visibility in ['PUBLIC', 'COMMUNITY'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['feedbackCount', 'updatedAt']) &&
+                           (
+                             incoming().feedbackCount == (('feedbackCount' in existing() ? existing().feedbackCount : 0) + 1) ||
+                             (('feedbackCount' in existing() ? existing().feedbackCount : 0) > 0 &&
+                              incoming().feedbackCount == existing().feedbackCount - 1)
+                           )
+                         ) ||
+                         (
+                           existing().visibility in ['PUBLIC', 'COMMUNITY'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['playsCount', 'updatedAt']) &&
+                           incoming().playsCount == (('playsCount' in existing() ? existing().playsCount : 0) + 1)
                          )
                        );
       allow delete: if isSignedIn() && isValidId(postId) && resource.data.authorId == request.auth.uid;
@@ -331,13 +498,183 @@ service cloud.firestore {
                          ]) &&
                          incoming().keys().hasOnly([
                            'postId', 'authorId', 'authorUsername', 'authorName',
-                           'authorAvatarData', 'text', 'visibility', 'createdAt'
+                           'authorAvatarData', 'parentCommentId', 'text', 'visibility', 'createdAt'
                          ]) &&
                          exists(/databases/$(database)/documents/posts/$(postId));
         allow delete: if isSignedIn() && isValidId(postId) && isValidId(commentId) &&
                          (resource.data.authorId == request.auth.uid ||
                           get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid);
       }
+
+      match /feedback/{reviewerId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(reviewerId) &&
+                      (reviewerId == request.auth.uid || resource.data.visibility == 'PUBLIC');
+        allow list: if isSignedIn() &&
+                       (resource.data.reviewerId == request.auth.uid || resource.data.visibility == 'PUBLIC');
+        allow create: if isSignedIn() &&
+                         isValidId(postId) &&
+                         isValidId(reviewerId) &&
+                         request.auth.uid == reviewerId &&
+                         isValidFeedback(incoming(), postId, reviewerId) &&
+                         incoming().keys().hasAll([
+                           'postId', 'reviewerId', 'reviewerUsername', 'reviewerName',
+                           'overallAppeal', 'hookQuality', 'production', 'lyrics',
+                           'replayInterest', 'listeningPreference', 'comment',
+                           'visibility', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'postId', 'reviewerId', 'reviewerUsername', 'reviewerName',
+                           'overallAppeal', 'hookQuality', 'production', 'lyrics',
+                           'replayInterest', 'listeningPreference', 'comment',
+                           'visibility', 'createdAt', 'updatedAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/posts/$(postId));
+        allow update: if isSignedIn() &&
+                         isValidId(postId) &&
+                         isValidId(reviewerId) &&
+                         request.auth.uid == reviewerId &&
+                         isValidFeedback(incoming(), postId, reviewerId) &&
+                         incoming().postId == existing().postId &&
+                         incoming().reviewerId == existing().reviewerId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'reviewerUsername', 'reviewerName', 'overallAppeal', 'hookQuality',
+                           'production', 'lyrics', 'replayInterest', 'listeningPreference',
+                           'comment', 'updatedAt'
+                         ]);
+        allow delete: if isSignedIn() && isValidId(postId) && isValidId(reviewerId) &&
+                         request.auth.uid == reviewerId;
+      }
+
+      match /dropVotes/{voterId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(voterId) &&
+                      (voterId == request.auth.uid || resource.data.visibility == 'PUBLIC');
+        allow list: if isSignedIn() &&
+                       (resource.data.voterId == request.auth.uid || resource.data.visibility == 'PUBLIC');
+        allow create: if isSignedIn() &&
+                         isValidId(postId) &&
+                         isValidId(voterId) &&
+                         request.auth.uid == voterId &&
+                         isValidDropVote(incoming(), postId, voterId) &&
+                         incoming().keys().hasAll(['postId', 'voterId', 'editionId', 'category', 'visibility', 'createdAt']) &&
+                         incoming().keys().hasOnly(['postId', 'voterId', 'editionId', 'category', 'visibility', 'createdAt']) &&
+                         exists(/databases/$(database)/documents/posts/$(postId));
+        allow update: if isSignedIn() &&
+                         isValidId(postId) &&
+                         isValidId(voterId) &&
+                         request.auth.uid == voterId &&
+                         isValidDropVote(incoming(), postId, voterId) &&
+                         incoming().postId == existing().postId &&
+                         incoming().voterId == existing().voterId &&
+                         incoming().editionId == existing().editionId;
+        allow delete: if isSignedIn() && isValidId(postId) && isValidId(voterId) &&
+                         request.auth.uid == voterId;
+      }
+    }
+
+    // --- /communityPosts/{postId} (Genre-based Community Rooms) ---
+    match /communityPosts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId) &&
+                    (resource.data.authorId == request.auth.uid || resource.data.visibility == 'PUBLIC');
+      allow list: if isSignedIn() &&
+                     (resource.data.authorId == request.auth.uid || resource.data.visibility == 'PUBLIC');
+      allow create: if isSignedIn() &&
+                       isValidId(postId) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().likesCount == 0 &&
+                       incoming().repliesCount == 0 &&
+                       isValidCommunityPost(incoming()) &&
+                       incoming().keys().hasAll([
+                         'authorId', 'authorUsername', 'authorName', 'room',
+                         'text', 'visibility', 'likesCount', 'repliesCount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'authorId', 'authorUsername', 'authorName', 'authorAvatarData',
+                         'room', 'text', 'attachedPostId', 'attachedPostTitle',
+                         'attachedPostGenre', 'attachedPostMediaType', 'visibility',
+                         'likesCount', 'repliesCount', 'createdAt', 'updatedAt'
+                       ]);
+      allow update: if isSignedIn() &&
+                       isValidId(postId) &&
+                       isValidCommunityPost(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (
+                           existing().visibility == 'PUBLIC' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
+                           (
+                             incoming().likesCount == existing().likesCount + 1 ||
+                             (existing().likesCount > 0 && incoming().likesCount == existing().likesCount - 1)
+                           )
+                         ) ||
+                         (
+                           existing().visibility == 'PUBLIC' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['repliesCount', 'updatedAt']) &&
+                           (
+                             incoming().repliesCount == existing().repliesCount + 1 ||
+                             (existing().repliesCount > 0 && incoming().repliesCount == existing().repliesCount - 1)
+                           )
+                         )
+                       );
+      allow delete: if isSignedIn() && isValidId(postId) && resource.data.authorId == request.auth.uid;
+
+      match /likes/{likerId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(likerId) && request.auth.uid == likerId;
+        allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+        allow create: if isSignedIn() &&
+                         isValidId(postId) &&
+                         isValidId(likerId) &&
+                         request.auth.uid == likerId &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().postId == postId &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         incoming().keys().hasAll(['userId', 'postId', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'postId', 'createdAt']) &&
+                         exists(/databases/$(database)/documents/communityPosts/$(postId));
+        allow delete: if isSignedIn() && isValidId(postId) && isValidId(likerId) && request.auth.uid == likerId;
+      }
+
+      match /replies/{replyId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(replyId) &&
+                      (resource.data.authorId == request.auth.uid || resource.data.visibility == 'PUBLIC');
+        allow list: if isSignedIn() &&
+                       (resource.data.authorId == request.auth.uid || resource.data.visibility == 'PUBLIC');
+        allow create: if isSignedIn() &&
+                         isValidId(postId) &&
+                         isValidId(replyId) &&
+                         incoming().authorId == request.auth.uid &&
+                         isValidCommunityReply(incoming(), postId) &&
+                         incoming().keys().hasAll([
+                           'communityPostId', 'authorId', 'authorUsername', 'authorName',
+                           'text', 'visibility', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'communityPostId', 'authorId', 'authorUsername', 'authorName',
+                           'authorAvatarData', 'text', 'visibility', 'createdAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/communityPosts/$(postId));
+        allow delete: if isSignedIn() && isValidId(postId) && isValidId(replyId) &&
+                         (resource.data.authorId == request.auth.uid ||
+                          get(/databases/$(database)/documents/communityPosts/$(postId)).data.authorId == request.auth.uid);
+      }
+    }
+
+    // --- /reports/{reportId} (Content Reporting & Copyright Complaints) ---
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && resource.data.reporterId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.reporterId == request.auth.uid;
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       isValidReport(incoming()) &&
+                       incoming().keys().hasAll([
+                         'reporterId', 'targetType', 'targetId', 'reason', 'details', 'status', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'reporterId', 'targetType', 'targetId', 'reason', 'details', 'status', 'createdAt'
+                       ]);
+      allow update, delete: if false;
     }
   }
 }

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -28,25 +29,35 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Audiotrack
-import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,26 +82,34 @@ import com.example.auth.signOut
 import com.example.data.model.ArtistProfile
 import com.example.data.model.BoothConstants
 import com.example.data.model.MediaPost
+import com.example.data.model.StructuredFeedback
+import com.example.domain.BoothPotentialScoreEngine
+import com.example.domain.TastemakerEngine
 import com.example.ui.BoothViewModel
+import com.example.ui.UiState
 import com.example.ui.components.ArtistAvatar
 import com.example.ui.components.BoothAmbientBackground
 import com.example.ui.components.BoothEmptyState
 import com.example.ui.components.BoothFrostedCircleButton
 import com.example.ui.components.BoothPostCard
+import com.example.ui.components.BoothPotentialScoreDashboard
 import com.example.ui.components.BoothSparkleBadge
 import com.example.ui.components.BoothThumbnailImage
 import com.example.ui.components.GenreBadge
+import com.example.ui.components.TastemakerBadgesCard
+import com.example.ui.components.YouTubeReleaseLinkCard
 import com.example.ui.theme.BoothAccentPurple
 import com.example.ui.theme.BoothBackground
 import com.example.ui.theme.BoothCream
 import com.example.ui.theme.BoothDimens
 import com.example.ui.theme.BoothGlowPurple
+import kotlinx.coroutines.flow.firstOrNull
 
-private enum class ProfileMediaTab(val label: String, val icon: ImageVector) {
-    GRID("Grid", Icons.Rounded.GridView),
-    AUDIO("Audio", Icons.Rounded.Audiotrack),
-    VIDEO("Video", Icons.Rounded.Videocam),
-    FEED("Feed", Icons.Rounded.ViewAgenda)
+private enum class ProfileTab(val label: String, val icon: ImageVector) {
+    DROPS("Drops", Icons.Rounded.GridView),
+    SAVED("Saved", Icons.Rounded.Bookmark),
+    PLAYLISTS("Playlists", Icons.Rounded.QueueMusic),
+    INSIGHTS("Insights", Icons.Rounded.Insights)
 }
 
 @Composable
@@ -99,18 +118,61 @@ fun ProfileScreen(
     viewModel: BoothViewModel,
     onEditProfile: () -> Unit,
     onOpenUpload: () -> Unit,
+    onPlayPersistentAudio: (MediaPost, List<MediaPost>) -> Unit,
+    onWatchYouTube: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
-    onOpenComments: (MediaPost) -> Unit
+    onOpenComments: (MediaPost) -> Unit,
+    onOpenFeedback: (MediaPost) -> Unit,
+    onOpenPlaylist: (MediaPost) -> Unit,
+    onOpenReport: (MediaPost) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val myPosts by viewModel.observeMyPosts().collectAsStateWithLifecycle(initialValue = emptyList())
+    val publicPostsState by viewModel.publicPostsState.collectAsStateWithLifecycle()
+    val communityState by viewModel.communityPostsState.collectAsStateWithLifecycle()
     val likedIds by viewModel.likedPostIdsState.collectAsStateWithLifecycle()
+    val savedIds by viewModel.savedPostIdsState.collectAsStateWithLifecycle()
+    val followingIds by viewModel.followingIdsState.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlistsState.collectAsStateWithLifecycle()
     val activePostId by viewModel.activePlayingPostId.collectAsStateWithLifecycle()
-    var selectedTab by remember { mutableStateOf(ProfileMediaTab.GRID) }
 
+    var selectedTab by remember { mutableStateOf(ProfileTab.DROPS) }
+    var newPlaylistName by remember { mutableStateOf("") }
+
+    // Aggregate real structured feedback for own drops
+    val aggregatedFeedback = remember { mutableStateListOf<StructuredFeedback>() }
+    LaunchedEffect(myPosts) {
+        aggregatedFeedback.clear()
+        myPosts.take(10).forEach { post ->
+            val list = viewModel.observePostFeedback(post.id).firstOrNull().orEmpty()
+            aggregatedFeedback.addAll(list)
+        }
+    }
+
+    val potentialScore = remember(myPosts, aggregatedFeedback.size, aggregatedFeedback.toList()) {
+        BoothPotentialScoreEngine.calculate(myPosts, aggregatedFeedback.toList())
+    }
+
+    val myCommunityPostsCount = ((communityState as? UiState.Success)?.data ?: emptyList())
+        .count { it.authorId == currentArtist.userId }
+    val tastemaker = remember(currentArtist, likedIds.size, savedIds.size, myCommunityPostsCount, followingIds.size, aggregatedFeedback.size) {
+        TastemakerEngine.evaluate(
+            artist = currentArtist,
+            likedPostsCount = likedIds.size,
+            savedPostsCount = savedIds.size,
+            communityPostsCount = myCommunityPostsCount,
+            followingCount = followingIds.size,
+            reviewsWrittenCount = aggregatedFeedback.count { it.reviewerId == currentArtist.userId }
+        )
+    }
+
+    val allVisiblePosts = (publicPostsState as? UiState.Success)?.data ?: emptyList()
+    val savedPosts = remember(allVisiblePosts, myPosts, savedIds) {
+        (allVisiblePosts + myPosts).distinctBy { it.id }.filter { it.id in savedIds }
+    }
     val totalLikes = remember(myPosts) { myPosts.sumOf { it.likesCount } }
 
     BoothAmbientBackground {
@@ -118,7 +180,6 @@ fun ProfileScreen(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Minimal top utility row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -137,6 +198,20 @@ fun ProfileScreen(
                     modifier = Modifier.weight(1f)
                 )
                 BoothFrostedCircleButton(
+                    icon = Icons.Rounded.Share,
+                    contentDescription = "Share profile",
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(
+                                Intent.EXTRA_TEXT,
+                                "Discover ${currentArtist.artistName} (@${currentArtist.username}) on BOOTH — ${BoothConstants.accountTypeLabel(currentArtist.accountType)} • ${currentArtist.city}"
+                            )
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share Profile"))
+                    }
+                )
+                BoothFrostedCircleButton(
                     icon = Icons.AutoMirrored.Rounded.Logout,
                     contentDescription = "Sign out",
                     onClick = { signOut(credentialManager, scope) },
@@ -152,7 +227,7 @@ fun ProfileScreen(
                     start = BoothDimens.ScreenHorizontalPadding,
                     end = BoothDimens.ScreenHorizontalPadding,
                     top = 4.dp,
-                    bottom = BoothDimens.BottomBarClearance
+                    bottom = 152.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(BoothDimens.SectionSpacing)
             ) {
@@ -169,63 +244,183 @@ fun ProfileScreen(
                     )
                 }
 
-                // 4-icon underlined tab bar (inspired by right reference screen)
+                item {
+                    TastemakerBadgesCard(tastemaker = tastemaker)
+                }
+
+                if (currentArtist.youtubeLinks.isNotEmpty()) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Official YouTube Releases",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = BoothCream
+                            )
+                            currentArtist.youtubeLinks.forEach { link ->
+                                YouTubeReleaseLinkCard(
+                                    rawUrl = link,
+                                    onWatchEmbed = onWatchYouTube
+                                )
+                            }
+                        }
+                    }
+                }
+
                 item {
                     ProfileTabStrip(
                         selectedTab = selectedTab,
+                        showOwnerTabs = true,
                         onSelectTab = { selectedTab = it }
                     )
                 }
 
-                val tabPosts = when (selectedTab) {
-                    ProfileMediaTab.AUDIO -> myPosts.filter { it.mediaType == MediaPost.MEDIA_TYPE_AUDIO }
-                    ProfileMediaTab.VIDEO -> myPosts.filter { it.mediaType == MediaPost.MEDIA_TYPE_VIDEO }
-                    else -> myPosts
-                }
-
-                if (tabPosts.isEmpty()) {
-                    item {
-                        BoothEmptyState(
-                            icon = Icons.Rounded.GraphicEq,
-                            title = "No drops here yet",
-                            subtitle = "Upload an original MP3, WAV, or MP4 up to 3 minutes.",
-                            actionLabel = "Drop Track or Video",
-                            onAction = onOpenUpload
-                        )
-                    }
-                } else if (selectedTab == ProfileMediaTab.GRID) {
-                    val rows = tabPosts.chunked(2)
-                    items(rows) { rowPosts ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            rowPosts.forEach { post ->
-                                ProfileMediaTile(
-                                    post = post,
-                                    onClick = { selectedTab = ProfileMediaTab.FEED },
-                                    modifier = Modifier.weight(1f)
+                when (selectedTab) {
+                    ProfileTab.DROPS -> {
+                        if (myPosts.isEmpty()) {
+                            item {
+                                BoothEmptyState(
+                                    icon = Icons.Rounded.GraphicEq,
+                                    title = "No drops here yet",
+                                    subtitle = "Upload an original MP3, WAV, or MP4 up to 3 minutes.",
+                                    actionLabel = "Drop Track or Video",
+                                    onAction = onOpenUpload
                                 )
                             }
-                            if (rowPosts.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
+                        } else {
+                            items(myPosts, key = { it.id }) { post ->
+                                val isLiked = post.id in likedIds
+                                val isSaved = post.id in savedIds
+                                BoothPostCard(
+                                    post = post,
+                                    currentUserId = currentArtist.userId,
+                                    isLiked = isLiked,
+                                    isSaved = isSaved,
+                                    isActiveTrack = activePostId == post.id,
+                                    onRequestPlay = { viewModel.setActivePlayingPost(it) },
+                                    onPlayPersistentAudio = { onPlayPersistentAudio(it, myPosts) },
+                                    onArtistClick = onOpenArtist,
+                                    onLikeClick = { viewModel.toggleLike(post, isLiked) },
+                                    onSaveClick = { viewModel.toggleSave(post, isSaved) },
+                                    onFeedbackClick = { onOpenFeedback(post) },
+                                    onAddToPlaylistClick = { onOpenPlaylist(post) },
+                                    onReportClick = { onOpenReport(post) },
+                                    onCommentClick = { onOpenComments(post) },
+                                    onDeleteClick = { viewModel.deletePost(post) }
+                                )
                             }
                         }
                     }
-                } else {
-                    items(tabPosts, key = { it.id }) { post ->
-                        val isLiked = post.id in likedIds
-                        BoothPostCard(
-                            post = post,
-                            currentUserId = currentArtist.userId,
-                            isLiked = isLiked,
-                            isActiveTrack = activePostId == post.id,
-                            onRequestPlay = { viewModel.setActivePlayingPost(it) },
-                            onArtistClick = onOpenArtist,
-                            onLikeClick = { viewModel.toggleLike(post, isLiked) },
-                            onCommentClick = { onOpenComments(post) },
-                            onDeleteClick = { viewModel.deletePost(post) }
-                        )
+
+                    ProfileTab.SAVED -> {
+                        if (savedPosts.isEmpty()) {
+                            item {
+                                BoothEmptyState(
+                                    icon = Icons.Rounded.Bookmark,
+                                    title = "No saved tracks yet",
+                                    subtitle = "Bookmark underground gems from Discover or The Drop."
+                                )
+                            }
+                        } else {
+                            items(savedPosts, key = { "saved_${it.id}" }) { post ->
+                                val isLiked = post.id in likedIds
+                                BoothPostCard(
+                                    post = post,
+                                    currentUserId = currentArtist.userId,
+                                    isLiked = isLiked,
+                                    isSaved = true,
+                                    isActiveTrack = activePostId == post.id,
+                                    onRequestPlay = { viewModel.setActivePlayingPost(it) },
+                                    onPlayPersistentAudio = { onPlayPersistentAudio(it, savedPosts) },
+                                    onArtistClick = onOpenArtist,
+                                    onLikeClick = { viewModel.toggleLike(post, isLiked) },
+                                    onSaveClick = { viewModel.toggleSave(post, true) },
+                                    onFeedbackClick = { onOpenFeedback(post) },
+                                    onAddToPlaylistClick = { onOpenPlaylist(post) },
+                                    onCommentClick = { onOpenComments(post) },
+                                    onDeleteClick = { viewModel.deletePost(post) }
+                                )
+                            }
+                        }
+                    }
+
+                    ProfileTab.PLAYLISTS -> {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = newPlaylistName,
+                                    onValueChange = { if (it.length <= 60) newPlaylistName = it },
+                                    placeholder = { Text("Create new playlist...") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = {
+                                        if (newPlaylistName.isNotBlank()) {
+                                            viewModel.createPlaylist(newPlaylistName, "") {
+                                                newPlaylistName = ""
+                                            }
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(containerColor = BoothCream, contentColor = BoothBackground),
+                                    modifier = Modifier.height(BoothDimens.ButtonHeight)
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = "Create playlist")
+                                }
+                            }
+                        }
+                        if (playlists.isEmpty()) {
+                            item {
+                                BoothEmptyState(
+                                    icon = Icons.Rounded.QueueMusic,
+                                    title = "No playlists yet",
+                                    subtitle = "Create playlists to organize tracks you discover on BOOTH."
+                                )
+                            }
+                        } else {
+                            items(playlists, key = { it.id }) { pl ->
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(18.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(pl.name, style = MaterialTheme.typography.titleMedium, color = BoothCream)
+                                            Text(
+                                                "${pl.postIds.size} tracks saved",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = BoothAccentPurple
+                                            )
+                                        }
+                                        IconButton(onClick = { viewModel.deletePlaylist(pl.id) }) {
+                                            Icon(
+                                                Icons.Outlined.DeleteOutline,
+                                                contentDescription = "Delete playlist",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    ProfileTab.INSIGHTS -> {
+                        item {
+                            BoothPotentialScoreDashboard(score = potentialScore)
+                        }
                     }
                 }
             }
@@ -238,17 +433,32 @@ fun ArtistDetailScreen(
     artistId: String,
     currentUserId: String,
     viewModel: BoothViewModel,
+    onPlayPersistentAudio: (MediaPost, List<MediaPost>) -> Unit,
+    onWatchYouTube: (String) -> Unit,
     onBack: () -> Unit,
-    onOpenComments: (MediaPost) -> Unit
+    onOpenComments: (MediaPost) -> Unit,
+    onOpenFeedback: (MediaPost) -> Unit,
+    onOpenPlaylist: (MediaPost) -> Unit,
+    onOpenReport: (MediaPost) -> Unit
 ) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
 
     val artist by viewModel.observeArtistProfile(artistId).collectAsStateWithLifecycle(initialValue = null)
     val posts by viewModel.observeArtistPublicPosts(artistId).collectAsStateWithLifecycle(initialValue = emptyList())
     val likedIds by viewModel.likedPostIdsState.collectAsStateWithLifecycle()
+    val savedIds by viewModel.savedPostIdsState.collectAsStateWithLifecycle()
     val followingIds by viewModel.followingIdsState.collectAsStateWithLifecycle()
     val activePostId by viewModel.activePlayingPostId.collectAsStateWithLifecycle()
-    var selectedTab by remember { mutableStateOf(ProfileMediaTab.FEED) }
+
+    var selectedTab by remember { mutableStateOf(ProfileTab.DROPS) }
+    val aggregatedFeedback = remember { mutableStateListOf<StructuredFeedback>() }
+    LaunchedEffect(posts) {
+        aggregatedFeedback.clear()
+        posts.take(10).forEach { post ->
+            aggregatedFeedback.addAll(viewModel.observePostFeedback(post.id).firstOrNull().orEmpty())
+        }
+    }
 
     val totalLikes = remember(posts) { posts.sumOf { it.likesCount } }
     val isFollowing = artistId in followingIds
@@ -283,6 +493,19 @@ fun ArtistDetailScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                artist?.let { target ->
+                    BoothFrostedCircleButton(
+                        icon = Icons.Rounded.Share,
+                        contentDescription = "Share artist profile",
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "Check out ${target.artistName} (@${target.username}) on BOOTH!")
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Share Artist"))
+                        }
+                    )
+                }
             }
 
             if (artist == null) {
@@ -298,7 +521,7 @@ fun ArtistDetailScreen(
                         start = BoothDimens.ScreenHorizontalPadding,
                         end = BoothDimens.ScreenHorizontalPadding,
                         top = 4.dp,
-                        bottom = 36.dp
+                        bottom = 152.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(BoothDimens.SectionSpacing)
                 ) {
@@ -315,20 +538,32 @@ fun ArtistDetailScreen(
                         )
                     }
 
+                    if (artist!!.youtubeLinks.isNotEmpty()) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Official YouTube Releases", style = MaterialTheme.typography.titleMedium, color = BoothCream)
+                                artist!!.youtubeLinks.forEach { link ->
+                                    YouTubeReleaseLinkCard(rawUrl = link, onWatchEmbed = onWatchYouTube)
+                                }
+                            }
+                        }
+                    }
+
                     item {
                         ProfileTabStrip(
                             selectedTab = selectedTab,
+                            showOwnerTabs = false,
                             onSelectTab = { selectedTab = it }
                         )
                     }
 
-                    val tabPosts = when (selectedTab) {
-                        ProfileMediaTab.AUDIO -> posts.filter { it.mediaType == MediaPost.MEDIA_TYPE_AUDIO }
-                        ProfileMediaTab.VIDEO -> posts.filter { it.mediaType == MediaPost.MEDIA_TYPE_VIDEO }
-                        else -> posts
-                    }
-
-                    if (tabPosts.isEmpty()) {
+                    if (selectedTab == ProfileTab.INSIGHTS) {
+                        item {
+                            BoothPotentialScoreDashboard(
+                                score = BoothPotentialScoreEngine.calculate(posts, aggregatedFeedback.toList())
+                            )
+                        }
+                    } else if (posts.isEmpty()) {
                         item {
                             BoothEmptyState(
                                 icon = Icons.Rounded.GraphicEq,
@@ -336,38 +571,26 @@ fun ArtistDetailScreen(
                                 subtitle = "${artist!!.artistName} hasn't published any tracks or videos yet."
                             )
                         }
-                    } else if (selectedTab == ProfileMediaTab.GRID) {
-                        val rows = tabPosts.chunked(2)
-                        items(rows) { rowPosts ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                rowPosts.forEach { post ->
-                                    ProfileMediaTile(
-                                        post = post,
-                                        onClick = { selectedTab = ProfileMediaTab.FEED },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                if (rowPosts.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
                     } else {
-                        items(tabPosts, key = { it.id }) { post ->
+                        items(posts, key = { it.id }) { post ->
                             val isLiked = post.id in likedIds
+                            val isSaved = post.id in savedIds
                             BoothPostCard(
                                 post = post,
                                 currentUserId = currentUserId,
                                 isLiked = isLiked,
+                                isSaved = isSaved,
                                 isFollowingAuthor = isFollowing,
                                 onFollowClick = { viewModel.toggleFollow(artist!!.userId, isFollowing) },
                                 isActiveTrack = activePostId == post.id,
                                 onRequestPlay = { viewModel.setActivePlayingPost(it) },
+                                onPlayPersistentAudio = { onPlayPersistentAudio(it, posts) },
                                 onArtistClick = {},
                                 onLikeClick = { viewModel.toggleLike(post, isLiked) },
+                                onSaveClick = { viewModel.toggleSave(post, isSaved) },
+                                onFeedbackClick = { onOpenFeedback(post) },
+                                onAddToPlaylistClick = { onOpenPlaylist(post) },
+                                onReportClick = { onOpenReport(post) },
                                 onCommentClick = { onOpenComments(post) },
                                 onDeleteClick = { viewModel.deletePost(post) }
                             )
@@ -392,7 +615,18 @@ private fun ArtistEditorialHeader(
     onToggleMapVisibility: (Boolean) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(BoothDimens.SectionSpacing)) {
-        // Top row: Rounded-square Avatar + Name + Sparkle + Uniform Pill Actions
+        if (!artist.coverArtData.isNullOrBlank()) {
+            BoothThumbnailImage(
+                thumbnailData = artist.coverArtData,
+                contentDescription = "Profile cover art",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(126.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
+            )
+        }
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(BoothDimens.SectionSpacing),
@@ -420,15 +654,14 @@ private fun ArtistEditorialHeader(
                     BoothSparkleBadge(size = 14.dp)
                 }
                 Text(
-                    text = "@${artist.username} • ${artist.category}",
+                    text = "@${artist.username} • ${BoothConstants.accountTypeLabel(artist.accountType)}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = BoothAccentPurple,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
                 if (isOwnProfile) {
-                    Spacer(modifier = Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(BoothDimens.ButtonSpacing)) {
                         Surface(
                             shape = CircleShape,
@@ -444,11 +677,7 @@ private fun ArtistEditorialHeader(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = "Edit Profile",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = BoothCream
-                                )
+                                Text("Edit Profile", style = MaterialTheme.typography.labelLarge, color = BoothCream)
                             }
                         }
 
@@ -480,7 +709,6 @@ private fun ArtistEditorialHeader(
                         }
                     }
                 } else {
-                    Spacer(modifier = Modifier.height(4.dp))
                     Surface(
                         shape = CircleShape,
                         color = if (isFollowing) Color.White.copy(alpha = 0.08f) else BoothCream,
@@ -510,7 +738,6 @@ private fun ArtistEditorialHeader(
             }
         }
 
-        // Rounded Stats + Bio Card
         Surface(
             color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(BoothDimens.CardCornerRadius),
@@ -535,17 +762,13 @@ private fun ArtistEditorialHeader(
                 HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
 
                 if (artist.bio.isNotBlank()) {
-                    Text(
-                        text = artist.bio,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = BoothCream
-                    )
+                    Text(artist.bio, style = MaterialTheme.typography.bodyMedium, color = BoothCream)
                 }
 
                 if (artist.preferredGenres.isNotEmpty()) {
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(BoothDimens.ButtonSpacing),
-                        verticalArrangement = Arrangement.spacedBy(BoothDimens.ButtonSpacing)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         artist.preferredGenres.forEach { genre ->
                             GenreBadge(genre = genre, highlighted = true)
@@ -560,11 +783,7 @@ private fun ArtistEditorialHeader(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Nearby Map Visibility",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = BoothCream
-                            )
+                            Text("Nearby Map Visibility", style = MaterialTheme.typography.titleMedium, color = BoothCream)
                             Text(
                                 text = if (artist.mapVisible) "Showing approximate city zone" else "Opted out of Nearby map",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -596,24 +815,22 @@ private fun StatColumn(label: String, value: String) {
             maxLines = 1
         )
         Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun ProfileTabStrip(
-    selectedTab: ProfileMediaTab,
-    onSelectTab: (ProfileMediaTab) -> Unit
+    selectedTab: ProfileTab,
+    showOwnerTabs: Boolean,
+    onSelectTab: (ProfileTab) -> Unit
 ) {
+    val tabs = if (showOwnerTabs) ProfileTab.entries else listOf(ProfileTab.DROPS, ProfileTab.INSIGHTS)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(BoothDimens.ButtonSpacing, Alignment.CenterHorizontally)
     ) {
-        ProfileMediaTab.entries.forEach { tab ->
+        tabs.forEach { tab ->
             val selected = selectedTab == tab
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -621,7 +838,7 @@ private fun ProfileTabStrip(
                     .weight(1f)
                     .clip(MaterialTheme.shapes.small)
                     .clickable { onSelectTab(tab) }
-                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                    .padding(horizontal = 6.dp, vertical = 8.dp)
             ) {
                 Icon(
                     imageVector = tab.icon,
@@ -640,101 +857,7 @@ private fun ProfileTabStrip(
                     modifier = Modifier
                         .width(28.dp)
                         .height(2.dp)
-                        .background(
-                            if (selected) BoothAccentPurple else Color.Transparent,
-                            CircleShape
-                        )
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProfileMediaTile(
-    post: MediaPost,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .aspectRatio(0.86f)
-            .clip(RoundedCornerShape(20.dp))
-            .background(BoothBackground)
-            .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-    ) {
-        if (!post.thumbnailData.isNullOrBlank()) {
-            BoothThumbnailImage(
-                thumbnailData = post.thumbnailData,
-                contentDescription = post.title,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Image(
-                painter = painterResource(id = R.drawable.img_audio_artwork_1797525071702),
-                contentDescription = post.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.5f to BoothGlowPurple.copy(alpha = 0.25f),
-                        1.0f to Color.Black.copy(alpha = 0.88f)
-                    )
-                )
-        )
-
-        Surface(
-            shape = CircleShape,
-            color = Color.Black.copy(alpha = 0.55f),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(8.dp)
-        ) {
-            Icon(
-                imageVector = if (post.mediaType == MediaPost.MEDIA_TYPE_VIDEO) Icons.Rounded.Videocam else Icons.Rounded.Audiotrack,
-                contentDescription = null,
-                tint = BoothAccentPurple,
-                modifier = Modifier
-                    .padding(6.dp)
-                    .size(14.dp)
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = post.title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = BoothCream,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    tint = BoothCream,
-                    modifier = Modifier.size(13.dp)
-                )
-                Text(
-                    text = "${BoothConstants.formatDuration(post.durationMs)} • ${post.likesCount} likes",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                        .background(if (selected) BoothAccentPurple else Color.Transparent, CircleShape)
                 )
             }
         }

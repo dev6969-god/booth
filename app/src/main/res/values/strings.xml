@@ -1,13 +1,17 @@
 <resources>
     <string name="app_name">BOOTH</string>
-    <string name="tagline">Your Art. Your People. Your Booth.</string>
+    <string name="tagline">Discover the next wave before the world does.</string>
+    <string name="culture_badge">PRE SPOTLIGHT CULTURE</string>
     <string name="sign_in_with_google">Sign in with Google</string>
     <string name="nav_home">Home</string>
     <string name="nav_discover">Discover</string>
+    <string name="nav_drop">The Drop</string>
+    <string name="nav_community">Community</string>
+    <string name="nav_upload">Upload</string>
     <string name="nav_nearby">Nearby</string>
     <string name="nav_profile">Profile</string>
     <string name="upload_drop">Drop Track or Video</string>
-    <string name="auth_subtitle">Independent music &amp; video studio. Connect with creators around your city.</string>
+    <string name="auth_subtitle">Underground music discovery community. Share unreleased tracks, get real feedback, and find emerging talent.</string>
     <string name="error_generic">Something went wrong. Please try again.</string>
     <string name="empty_feed_title">The Booth is Quiet</string>
     <string name="empty_feed_subtitle">Drop the first original track or video to kick off the session.</string>

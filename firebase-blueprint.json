@@ -7,8 +7,8 @@
       "properties": {
         "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
         "email": { "type": "string", "description": "Private email address visible only to owner." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "createdAt", "updatedAt"]
     },
@@ -22,6 +22,31 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "postId", "createdAt"]
+    },
+    "SavedPost": {
+      "title": "SavedPost",
+      "description": "Per-user saved/bookmarked track index.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "postId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "postId", "createdAt"]
+    },
+    "UserPlaylist": {
+      "title": "UserPlaylist",
+      "description": "User-curated playlist referencing BOOTH track IDs.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "postIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "description", "postIds", "createdAt", "updatedAt"]
     },
     "FollowingArtist": {
       "title": "FollowingArtist",
@@ -47,7 +72,7 @@
     },
     "ArtistProfile": {
       "title": "ArtistProfile",
-      "description": "Public independent artist profile with approximate city coordinates and map visibility opt-out.",
+      "description": "Public independent artist or listener profile with approximate city coordinates, role, YouTube links, and map visibility opt-out.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -56,8 +81,11 @@
         "bio": { "type": "string" },
         "city": { "type": "string" },
         "category": { "type": "string" },
+        "accountType": { "type": "string", "enum": ["LISTENER", "ARTIST", "PRODUCER", "BOTH"] },
         "preferredGenres": { "type": "array" },
         "avatarData": { "type": "string" },
+        "coverArtData": { "type": "string" },
+        "youtubeLinks": { "type": "array" },
         "approximateLat": { "type": "number" },
         "approximateLng": { "type": "number" },
         "mapVisible": { "type": "boolean" },
@@ -100,6 +128,7 @@
         "title": { "type": "string" },
         "description": { "type": "string" },
         "mediaType": { "type": "string", "enum": ["AUDIO", "VIDEO"] },
+        "trackType": { "type": "string", "enum": ["UNRELEASED", "DEMO", "ALT_VERSION", "HOOK", "INSTRUMENTAL", "BEAT", "EXPERIMENTAL", "VIDEO"] },
         "mimeType": { "type": "string" },
         "mediaUrl": { "type": "string" },
         "fileName": { "type": "string" },
@@ -110,9 +139,16 @@
         "genre": { "type": "string" },
         "hashtags": { "type": "array" },
         "taggedArtists": { "type": "array" },
-        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "COMMUNITY", "PRIVATE"] },
+        "allowedListenerIds": { "type": "array" },
+        "feedbackPreferences": { "type": "array" },
+        "rightsConfirmed": { "type": "boolean" },
+        "editionId": { "type": "string" },
         "likesCount": { "type": "integer" },
         "commentsCount": { "type": "integer" },
+        "savesCount": { "type": "integer" },
+        "feedbackCount": { "type": "integer" },
+        "playsCount": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -152,7 +188,7 @@
     },
     "PostComment": {
       "title": "PostComment",
-      "description": "Comment on an artist upload.",
+      "description": "Comment or threaded reply on an artist upload.",
       "type": "object",
       "properties": {
         "postId": { "type": "string" },
@@ -160,6 +196,7 @@
         "authorUsername": { "type": "string" },
         "authorName": { "type": "string" },
         "authorAvatarData": { "type": "string" },
+        "parentCommentId": { "type": "string" },
         "text": { "type": "string" },
         "visibility": { "type": "string", "enum": ["PUBLIC"] },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -173,6 +210,122 @@
         "visibility",
         "createdAt"
       ]
+    },
+    "StructuredFeedback": {
+      "title": "StructuredFeedback",
+      "description": "Multi-dimensional community listener feedback for a BOOTH track.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "reviewerId": { "type": "string" },
+        "reviewerUsername": { "type": "string" },
+        "reviewerName": { "type": "string" },
+        "overallAppeal": { "type": "integer" },
+        "hookQuality": { "type": "integer" },
+        "production": { "type": "integer" },
+        "lyrics": { "type": "integer" },
+        "replayInterest": { "type": "integer" },
+        "listeningPreference": { "type": "string" },
+        "comment": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "postId",
+        "reviewerId",
+        "reviewerUsername",
+        "reviewerName",
+        "overallAppeal",
+        "hookQuality",
+        "production",
+        "lyrics",
+        "replayInterest",
+        "listeningPreference",
+        "comment",
+        "visibility",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DropVote": {
+      "title": "DropVote",
+      "description": "One-per-user category vote on a track in a curated edition of The Drop.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "voterId": { "type": "string" },
+        "editionId": { "type": "string" },
+        "category": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "voterId", "editionId", "category", "visibility", "createdAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Genre-room discussion post in the BOOTH Community.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorUsername": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorAvatarData": { "type": "string" },
+        "room": { "type": "string" },
+        "text": { "type": "string" },
+        "attachedPostId": { "type": "string" },
+        "attachedPostTitle": { "type": "string" },
+        "attachedPostGenre": { "type": "string" },
+        "attachedPostMediaType": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "likesCount": { "type": "integer" },
+        "repliesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorId",
+        "authorUsername",
+        "authorName",
+        "room",
+        "text",
+        "visibility",
+        "likesCount",
+        "repliesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityReply": {
+      "title": "CommunityReply",
+      "description": "Reply inside a Community discussion thread.",
+      "type": "object",
+      "properties": {
+        "communityPostId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorUsername": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorAvatarData": { "type": "string" },
+        "text": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["communityPostId", "authorId", "authorUsername", "authorName", "text", "visibility", "createdAt"]
+    },
+    "ContentReport": {
+      "title": "ContentReport",
+      "description": "Owner-isolated content reporting or copyright complaint submission.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["POST", "COMMENT", "COMMUNITY_POST", "ARTIST"] },
+        "targetId": { "type": "string" },
+        "reason": { "type": "string", "enum": ["COPYRIGHT", "IMPERSONATION", "SPAM", "HARASSMENT", "OTHER"] },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUBMITTED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetType", "targetId", "reason", "details", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -184,13 +337,25 @@
       "schema": { "$ref": "#/entities/LikedPost" },
       "description": "Index of post IDs liked by the authenticated user."
     },
+    "/users/{userId}/savedPosts/{postId}": {
+      "schema": { "$ref": "#/entities/SavedPost" },
+      "description": "Index of post IDs saved/bookmarked by the authenticated user."
+    },
+    "/users/{userId}/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/UserPlaylist" },
+      "description": "User-curated playlists referencing BOOTH post IDs."
+    },
+    "/users/{userId}/likedCommunityPosts/{postId}": {
+      "schema": { "$ref": "#/entities/LikedPost" },
+      "description": "Index of community discussion post IDs liked by the user."
+    },
     "/users/{userId}/following/{targetArtistId}": {
       "schema": { "$ref": "#/entities/FollowingArtist" },
       "description": "Index of artist IDs followed by the authenticated user."
     },
     "/artists/{userId}": {
       "schema": { "$ref": "#/entities/ArtistProfile" },
-      "description": "Public artist profiles with approximate city coordinates and map opt-out."
+      "description": "Public artist/listener profiles with approximate city coordinates and map opt-out."
     },
     "/artists/{artistId}/followers/{followerId}": {
       "schema": { "$ref": "#/entities/ArtistFollower" },
@@ -206,7 +371,31 @@
     },
     "/posts/{postId}/comments/{commentId}": {
       "schema": { "$ref": "#/entities/PostComment" },
-      "description": "Comments on a post."
+      "description": "Comments and replies on a post."
+    },
+    "/posts/{postId}/feedback/{reviewerId}": {
+      "schema": { "$ref": "#/entities/StructuredFeedback" },
+      "description": "Structured listener ratings and written feedback for a track."
+    },
+    "/posts/{postId}/dropVotes/{voterId}": {
+      "schema": { "$ref": "#/entities/DropVote" },
+      "description": "Edition voting records for The Drop."
+    },
+    "/communityPosts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Genre-room community discussions."
+    },
+    "/communityPosts/{postId}/likes/{likerId}": {
+      "schema": { "$ref": "#/entities/PostLike" },
+      "description": "Likes on a community post."
+    },
+    "/communityPosts/{postId}/replies/{replyId}": {
+      "schema": { "$ref": "#/entities/CommunityReply" },
+      "description": "Replies on a community post."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ContentReport" },
+      "description": "Content reports and copyright complaints visible only to the reporter."
     }
   }
 }

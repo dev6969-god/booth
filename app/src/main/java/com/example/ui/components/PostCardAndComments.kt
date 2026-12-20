@@ -25,13 +25,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.RateReview
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -80,12 +84,18 @@ fun BoothPostCard(
     post: MediaPost,
     currentUserId: String,
     isLiked: Boolean,
+    isSaved: Boolean = false,
     isFollowingAuthor: Boolean = false,
     onFollowClick: (() -> Unit)? = null,
     isActiveTrack: Boolean,
     onRequestPlay: (String?) -> Unit,
+    onPlayPersistentAudio: ((MediaPost) -> Unit)? = null,
     onArtistClick: (String) -> Unit,
     onLikeClick: () -> Unit,
+    onSaveClick: (() -> Unit)? = null,
+    onFeedbackClick: (() -> Unit)? = null,
+    onAddToPlaylistClick: (() -> Unit)? = null,
+    onReportClick: (() -> Unit)? = null,
     onCommentClick: () -> Unit,
     onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -272,6 +282,33 @@ fun BoothPostCard(
                                 shareAction()
                             }
                         )
+                        if (onAddToPlaylistClick != null) {
+                            DropdownMenuItem(
+                                text = { Text("Add to Playlist", color = BoothCream) },
+                                onClick = {
+                                    showMenu = false
+                                    onAddToPlaylistClick()
+                                }
+                            )
+                        }
+                        if (onFeedbackClick != null) {
+                            DropdownMenuItem(
+                                text = { Text("Rate & Give Feedback", color = BoothAccentPurple) },
+                                onClick = {
+                                    showMenu = false
+                                    onFeedbackClick()
+                                }
+                            )
+                        }
+                        if (onReportClick != null && post.authorId != currentUserId) {
+                            DropdownMenuItem(
+                                text = { Text("Report / Copyright", color = MaterialTheme.colorScheme.error) },
+                                onClick = {
+                                    showMenu = false
+                                    onReportClick()
+                                }
+                            )
+                        }
                         if (post.authorId == currentUserId) {
                             DropdownMenuItem(
                                 text = { Text("Delete Upload", color = MaterialTheme.colorScheme.error) },
@@ -285,7 +322,7 @@ fun BoothPostCard(
                 }
             }
 
-            // Adaptive Media Player
+            // Adaptive Media Player (Video inline auto-ratio, Audio plays persistently via mini-player when hooked)
             if (post.mediaType == MediaPost.MEDIA_TYPE_VIDEO) {
                 BoothVideoPlayer(
                     postId = post.id,
@@ -296,6 +333,75 @@ fun BoothPostCard(
                     isActiveTrack = isActiveTrack,
                     onRequestPlay = onRequestPlay
                 )
+            } else if (onPlayPersistentAudio != null) {
+                Surface(
+                    color = Color(0xFF1A1820),
+                    shape = RoundedCornerShape(BoothDimens.InnerCornerRadius),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            1.dp,
+                            if (isActiveTrack) BoothAccentPurple else Color.White.copy(alpha = 0.08f),
+                            RoundedCornerShape(BoothDimens.InnerCornerRadius)
+                        )
+                        .clip(RoundedCornerShape(BoothDimens.InnerCornerRadius))
+                        .clickable { onPlayPersistentAudio(post) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BoothBackground)
+                        ) {
+                            if (!post.thumbnailData.isNullOrBlank()) {
+                                BoothThumbnailImage(
+                                    thumbnailData = post.thumbnailData,
+                                    contentDescription = post.title,
+                                    modifier = Modifier.matchParentSize()
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .background(Brush.linearGradient(listOf(BoothGlowPurple, BoothBackground)))
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isActiveTrack) "PLAYING IN BOOTH PLAYER" else com.example.data.model.BoothConstants.trackTypeLabel(post.trackType).uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isActiveTrack) BoothAccentPurple else BoothCream.copy(alpha = 0.72f)
+                            )
+                            Text(
+                                text = "${com.example.data.model.BoothConstants.formatDuration(post.durationMs)} • ${post.playsCount} plays • ${com.example.data.model.BoothConstants.visibilityLabel(post.visibility)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(BoothCream),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play in persistent player",
+                                tint = BoothBackground,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+                }
             } else {
                 BoothAudioPlayer(
                     postId = post.id,
@@ -409,6 +515,43 @@ fun BoothPostCard(
                             style = MaterialTheme.typography.labelMedium,
                             color = BoothCream
                         )
+                    }
+
+                    if (onFeedbackClick != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onFeedbackClick,
+                                modifier = Modifier.testTag("feedback_button_${post.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.RateReview,
+                                    contentDescription = "Structured feedback",
+                                    tint = BoothAccentPurple,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                            if (post.feedbackCount > 0L) {
+                                Text(
+                                    text = post.feedbackCount.toString(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = BoothAccentPurple
+                                )
+                            }
+                        }
+                    }
+
+                    if (onSaveClick != null) {
+                        IconButton(
+                            onClick = onSaveClick,
+                            modifier = Modifier.testTag("save_button_${post.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = if (isSaved) "Remove saved" else "Save track",
+                                tint = if (isSaved) BoothCream else BoothCream.copy(alpha = 0.85f),
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
                     }
 
                     IconButton(

@@ -351,3 +351,195 @@ test("Multi-user follow records enforce identity, prevent self-follow, and enfor
     })
   );
 });
+
+test("Visibility levels protect PRIVATE tracks while allowing PUBLIC and COMMUNITY discovery", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  await assertSucceeds(
+    aliceDb.collection("posts").doc("private_demo").set(
+      buildPostPayload(ALICE_UID, {
+        visibility: "PRIVATE",
+        trackType: "UNRELEASED",
+        rightsConfirmed: true,
+        feedbackPreferences: ["Hook", "Mix"],
+      })
+    )
+  );
+  await assertSucceeds(
+    aliceDb.collection("posts").doc("community_demo").set(
+      buildPostPayload(ALICE_UID, {
+        visibility: "COMMUNITY",
+        trackType: "DEMO",
+        editionId: "vol_001",
+      })
+    )
+  );
+
+  // Alice sees her private demo; Bob cannot read it
+  await assertSucceeds(aliceDb.collection("posts").doc("private_demo").get());
+  await assertFails(bobDb.collection("posts").doc("private_demo").get());
+
+  // Bob CAN read COMMUNITY track
+  await assertSucceeds(bobDb.collection("posts").doc("community_demo").get());
+  await assertSucceeds(bobDb.collection("posts").where("visibility", "==", "COMMUNITY").get());
+});
+
+test("Saved posts and playlists are strictly owner-isolated", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("savedPosts").doc("post_1").set({
+      userId: ALICE_UID,
+      postId: "post_1",
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("savedPosts").doc("post_1").get()
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("playlists").doc("pl_1").set({
+      ownerId: ALICE_UID,
+      name: "Late Night Desi Drill",
+      description: "Underground gems on repeat",
+      postIds: ["post_1"],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("playlists").doc("pl_1").get()
+  );
+});
+
+test("Structured feedback validates 1..5 ratings and Drop votes enforce voter identity", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(aliceDb.collection("posts").doc("post_1").set(buildPostPayload(ALICE_UID)));
+
+  // Invalid rating (6) must fail
+  await assertFails(
+    bobDb.collection("posts").doc("post_1").collection("feedback").doc(BOB_UID).set({
+      postId: "post_1",
+      reviewerId: BOB_UID,
+      reviewerUsername: "bob_bass",
+      reviewerName: "Bob Bass",
+      overallAppeal: 6,
+      hookQuality: 4,
+      production: 5,
+      lyrics: 4,
+      replayInterest: 5,
+      listeningPreference: "Save to Playlist",
+      comment: "Hard hook!",
+      visibility: "PUBLIC",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Valid structured feedback succeeds
+  await assertSucceeds(
+    bobDb.collection("posts").doc("post_1").collection("feedback").doc(BOB_UID).set({
+      postId: "post_1",
+      reviewerId: BOB_UID,
+      reviewerUsername: "bob_bass",
+      reviewerName: "Bob Bass",
+      overallAppeal: 5,
+      hookQuality: 4,
+      production: 5,
+      lyrics: 4,
+      replayInterest: 5,
+      listeningPreference: "Save to Playlist",
+      comment: "808s knock nicely.",
+      visibility: "PUBLIC",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob votes in The Drop; Alice cannot spoof Bob's vote doc
+  await assertFails(
+    aliceDb.collection("posts").doc("post_1").collection("dropVotes").doc(BOB_UID).set({
+      postId: "post_1",
+      voterId: BOB_UID,
+      editionId: "vol_001",
+      category: "Best Production",
+      visibility: "PUBLIC",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("posts").doc("post_1").collection("dropVotes").doc(BOB_UID).set({
+      postId: "post_1",
+      voterId: BOB_UID,
+      editionId: "vol_001",
+      category: "Best Production",
+      visibility: "PUBLIC",
+      createdAt: now,
+    })
+  );
+});
+
+test("Community posts, replies, and reports enforce isolation and atomic counts", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    aliceDb.collection("communityPosts").doc("cp_1").set({
+      authorId: ALICE_UID,
+      authorUsername: "luna_synth",
+      authorName: "Luna Synth",
+      room: "Indian Hip-Hop",
+      text: "Who is dropping raw boom bap demos this week?",
+      visibility: "PUBLIC",
+      likesCount: 0,
+      repliesCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("communityPosts").where("visibility", "==", "PUBLIC").get()
+  );
+  await assertSucceeds(
+    bobDb.collection("communityPosts").doc("cp_1").collection("replies").doc("r_1").set({
+      communityPostId: "cp_1",
+      authorId: BOB_UID,
+      authorUsername: "bob_bass",
+      authorName: "Bob Bass",
+      text: "Just uploaded a tape flip!",
+      visibility: "PUBLIC",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("communityPosts").doc("cp_1").update({
+      repliesCount: 1,
+      updatedAt: now,
+    })
+  );
+
+  // Reports are create-only and strictly isolated to reporter
+  await assertSucceeds(
+    bobDb.collection("reports").doc("rep_1").set({
+      reporterId: BOB_UID,
+      targetType: "POST",
+      targetId: "post_1",
+      reason: "COPYRIGHT",
+      details: "Sample clearance concern",
+      status: "SUBMITTED",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(bobDb.collection("reports").doc("rep_1").get());
+  await assertFails(aliceDb.collection("reports").doc("rep_1").get());
+  await assertFails(bobDb.collection("reports").doc("rep_1").delete());
+});
+

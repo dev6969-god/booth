@@ -158,6 +158,25 @@ class BoothRepository(
         )
     }
 
+    fun observeCommunityExclusivePosts(): Flow<List<MediaPost>> = flow {
+        val uid = requireUserId()
+        val path = "posts"
+        emitAll(
+            db.collection("posts")
+                .whereEqualTo("visibility", MediaPost.VISIBILITY_COMMUNITY)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(
+                        MediaPost::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    throw unwrapFirestoreFlowError(error, OperationType.LIST, path, uid)
+                }
+        )
+    }
+
     fun observeMyPosts(userId: String): Flow<List<MediaPost>> = flow {
         val uid = requireUserId()
         val path = "posts"
@@ -251,8 +270,11 @@ class BoothRepository(
         bio: String,
         city: String,
         category: String,
+        accountType: String = ArtistProfile.ACCOUNT_TYPE_ARTIST,
         preferredGenres: List<String>,
         avatarData: String?,
+        coverArtData: String? = null,
+        youtubeLinks: List<String> = emptyList(),
         approximateLat: Double,
         approximateLng: Double,
         mapVisible: Boolean,
@@ -266,7 +288,16 @@ class BoothRepository(
             val cleanBio = bio.trim()
             val cleanCity = city.trim()
             val cleanCategory = category.trim()
+            val cleanAccountType = accountType.takeIf {
+                it in listOf(
+                    ArtistProfile.ACCOUNT_TYPE_LISTENER,
+                    ArtistProfile.ACCOUNT_TYPE_ARTIST,
+                    ArtistProfile.ACCOUNT_TYPE_PRODUCER,
+                    ArtistProfile.ACCOUNT_TYPE_BOTH
+                )
+            } ?: ArtistProfile.ACCOUNT_TYPE_ARTIST
             val cleanGenres = preferredGenres.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(6)
+            val cleanYoutubeLinks = youtubeLinks.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(5)
 
             require(cleanUsername.length in 3..30 && cleanUsername.matches(Regex("^[a-zA-Z0-9_.]+$"))) {
                 "Username must be 3–30 characters (letters, numbers, _ or .)"
@@ -277,6 +308,9 @@ class BoothRepository(
             require(cleanCategory.length in 1..40) { "Category must be 1–40 characters" }
             if (avatarData != null) {
                 require(avatarData.length <= 180_000) { "Avatar image is too large" }
+            }
+            if (coverArtData != null) {
+                require(coverArtData.length <= 200_000) { "Cover artwork is too large" }
             }
 
             val ref = db.collection("artists").document(uid)
@@ -291,8 +325,11 @@ class BoothRepository(
                     "bio" to cleanBio,
                     "city" to cleanCity,
                     "category" to cleanCategory,
+                    "accountType" to cleanAccountType,
                     "preferredGenres" to cleanGenres,
                     "avatarData" to avatarData?.takeIf { it.isNotBlank() },
+                    "coverArtData" to coverArtData?.takeIf { it.isNotBlank() },
+                    "youtubeLinks" to cleanYoutubeLinks,
                     "approximateLat" to approximateLat.coerceIn(-89.9, 89.9),
                     "approximateLng" to approximateLng.coerceIn(-179.9, 179.9),
                     "mapVisible" to mapVisible,
@@ -312,7 +349,9 @@ class BoothRepository(
                     "bio" to cleanBio,
                     "city" to cleanCity,
                     "category" to cleanCategory,
+                    "accountType" to cleanAccountType,
                     "preferredGenres" to cleanGenres,
+                    "youtubeLinks" to cleanYoutubeLinks,
                     "approximateLat" to approximateLat.coerceIn(-89.9, 89.9),
                     "approximateLng" to approximateLng.coerceIn(-179.9, 179.9),
                     "mapVisible" to mapVisible,
@@ -321,6 +360,9 @@ class BoothRepository(
                 )
                 if (!avatarData.isNullOrBlank()) {
                     updatePayload["avatarData"] = avatarData
+                }
+                if (!coverArtData.isNullOrBlank()) {
+                    updatePayload["coverArtData"] = coverArtData
                 }
                 ref.update(updatePayload).await()
             }
@@ -362,6 +404,7 @@ class BoothRepository(
         title: String,
         description: String,
         mediaType: String,
+        trackType: String = MediaPost.TRACK_TYPE_UNRELEASED,
         mimeType: String,
         mediaUrl: String,
         fileName: String,
@@ -371,7 +414,11 @@ class BoothRepository(
         thumbnailData: String?,
         genre: String,
         hashtags: List<String>,
-        taggedArtists: List<String>
+        taggedArtists: List<String>,
+        visibility: String = MediaPost.VISIBILITY_PUBLIC,
+        feedbackPreferences: List<String> = emptyList(),
+        rightsConfirmed: Boolean = true,
+        editionId: String? = null
     ): Result<Unit> {
         var docPath = "posts/$postId"
         return try {
@@ -382,6 +429,26 @@ class BoothRepository(
             val cleanGenre = genre.trim()
             val cleanTags = hashtags.map { it.trim().removePrefix("#") }.filter { it.isNotBlank() }.distinct().take(10)
             val cleanTagged = taggedArtists.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(10)
+            val cleanVisibility = visibility.takeIf {
+                it in listOf(
+                    MediaPost.VISIBILITY_PUBLIC,
+                    MediaPost.VISIBILITY_COMMUNITY,
+                    MediaPost.VISIBILITY_PRIVATE
+                )
+            } ?: MediaPost.VISIBILITY_PUBLIC
+            val cleanTrackType = trackType.takeIf {
+                it in listOf(
+                    MediaPost.TRACK_TYPE_UNRELEASED,
+                    MediaPost.TRACK_TYPE_DEMO,
+                    MediaPost.TRACK_TYPE_ALT_VERSION,
+                    MediaPost.TRACK_TYPE_HOOK,
+                    MediaPost.TRACK_TYPE_INSTRUMENTAL,
+                    MediaPost.TRACK_TYPE_BEAT,
+                    MediaPost.TRACK_TYPE_EXPERIMENTAL,
+                    MediaPost.TRACK_TYPE_VIDEO
+                )
+            } ?: MediaPost.TRACK_TYPE_UNRELEASED
+            val cleanFeedbackPrefs = feedbackPreferences.filter { it.isNotBlank() }.distinct().take(10)
 
             require(postId.isNotBlank()) { "postId cannot be blank" }
             require(cleanTitle.length in 1..100) { "Title must be 1–100 characters" }
@@ -398,6 +465,7 @@ class BoothRepository(
             require(durationMs in 1L..MediaPost.MAX_DURATION_MS) {
                 "Media duration exceeds the 3-minute limit"
             }
+            require(rightsConfirmed) { "Please confirm you own or have rights to upload this content." }
             if (videoAspectRatio != null) {
                 require(videoAspectRatio in 0.3..3.0) { "Invalid video aspect ratio" }
             }
@@ -418,6 +486,7 @@ class BoothRepository(
                 "title" to cleanTitle,
                 "description" to cleanDescription,
                 "mediaType" to mediaType,
+                "trackType" to cleanTrackType,
                 "mimeType" to mimeType,
                 "mediaUrl" to mediaUrl.take(1000),
                 "fileName" to fileName.take(160),
@@ -428,9 +497,15 @@ class BoothRepository(
                 "genre" to cleanGenre,
                 "hashtags" to cleanTags,
                 "taggedArtists" to cleanTagged,
-                "visibility" to "PUBLIC",
+                "visibility" to cleanVisibility,
+                "feedbackPreferences" to cleanFeedbackPrefs,
+                "rightsConfirmed" to rightsConfirmed,
+                "editionId" to editionId?.takeIf { it.isNotBlank() },
                 "likesCount" to 0L,
                 "commentsCount" to 0L,
+                "savesCount" to 0L,
+                "feedbackCount" to 0L,
+                "playsCount" to 0L,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null }

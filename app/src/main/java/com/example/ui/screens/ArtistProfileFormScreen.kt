@@ -118,11 +118,20 @@ fun ArtistProfileFormScreen(
     var selectedCategory by remember(existingProfile) {
         mutableStateOf(existingProfile?.category ?: BoothConstants.ArtistCategories.first())
     }
+    var selectedAccountType by remember(existingProfile) {
+        mutableStateOf(existingProfile?.accountType ?: ArtistProfile.ACCOUNT_TYPE_ARTIST)
+    }
     var selectedGenres by remember(existingProfile) {
-        mutableStateOf(existingProfile?.preferredGenres ?: listOf("Electronic", "Indie"))
+        mutableStateOf(existingProfile?.preferredGenres ?: listOf("Indian Underground Hip-Hop", "Trap"))
     }
     var avatarData by remember(existingProfile) {
         mutableStateOf(existingProfile?.avatarData ?: googleUser?.photoUrl?.toString())
+    }
+    var coverArtData by remember(existingProfile) {
+        mutableStateOf(existingProfile?.coverArtData)
+    }
+    var youtubeLinksRaw by remember(existingProfile) {
+        mutableStateOf(existingProfile?.youtubeLinks?.joinToString("\n") ?: "")
     }
     var approxLat by remember(existingProfile) {
         mutableDoubleStateOf(existingProfile?.approximateLat ?: BoothConstants.Cities.first().lat)
@@ -146,6 +155,18 @@ fun ArtistProfileFormScreen(
                 MediaValidationHelper.compressImageUriToDataUri(context, uri, maxDimension = 300)
                     .onSuccess { encoded -> avatarData = encoded }
                     .onFailure { err -> errorText = err.localizedMessage ?: "Failed to load photo" }
+            }
+        }
+    }
+
+    val coverArtPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                MediaValidationHelper.compressImageUriToDataUri(context, uri, maxDimension = 560)
+                    .onSuccess { encoded -> coverArtData = encoded }
+                    .onFailure { err -> errorText = err.localizedMessage ?: "Failed to load cover art" }
             }
         }
     }
@@ -337,10 +358,63 @@ fun ArtistProfileFormScreen(
                         .testTag("profile_bio_input")
                 )
 
+                // Account Type
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Account Type",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(BoothDimens.ButtonSpacing),
+                        verticalArrangement = Arrangement.spacedBy(BoothDimens.ButtonSpacing)
+                    ) {
+                        BoothConstants.AccountTypes.forEach { (key, label) ->
+                            FilterChip(
+                                selected = selectedAccountType == key,
+                                onClick = { selectedAccountType = key },
+                                label = { Text(label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BoothAccentPurple,
+                                    selectedLabelColor = BoothCream
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // Cover Art & Official YouTube Links
+                OutlinedButton(
+                    onClick = {
+                        coverArtPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth().height(BoothDimens.ButtonHeight)
+                ) {
+                    Text(
+                        text = if (!coverArtData.isNullOrBlank()) "Cover Art Attached (Tap to Change)" else "Upload Profile Cover Art (Optional)",
+                        color = BoothCream
+                    )
+                }
+
+                OutlinedTextField(
+                    value = youtubeLinksRaw,
+                    onValueChange = { youtubeLinksRaw = it },
+                    label = { Text("Official YouTube Links (one per line, max 5)") },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 // Artist Category
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Artist Category",
+                        text = "Artist / Listener Category",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -531,14 +605,22 @@ fun ArtistProfileFormScreen(
                                 }
                                 val finalLat = matchedPreset?.lat ?: approxLat
                                 val finalLng = matchedPreset?.lng ?: approxLng
+                                val ytLinks = youtubeLinksRaw.lines()
+                                    .map { it.trim() }
+                                    .filter { it.isNotBlank() }
+                                    .distinct()
+                                    .take(5)
                                 viewModel.saveArtistProfile(
                                     username = trimmedUser,
                                     artistName = trimmedName,
                                     bio = bio,
                                     city = trimmedCity,
                                     category = selectedCategory,
+                                    accountType = selectedAccountType,
                                     preferredGenres = selectedGenres,
                                     avatarData = avatarData,
+                                    coverArtData = coverArtData,
+                                    youtubeLinks = ytLinks,
                                     rawLat = finalLat,
                                     rawLng = finalLng,
                                     mapVisible = mapVisible

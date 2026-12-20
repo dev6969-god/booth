@@ -28,6 +28,8 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,10 +68,12 @@ import com.example.ui.components.ArtistAvatar
 import com.example.ui.components.BoothAmbientBackground
 import com.example.ui.components.BoothEmptyState
 import com.example.ui.components.BoothFrostedCircleButton
+import com.example.ui.components.BoothLogoMark
 import com.example.ui.components.BoothPostCard
 import com.example.ui.components.BoothSparkleBadge
 import com.example.ui.components.BoothThumbnailImage
 import com.example.ui.components.GenreBadge
+import com.example.ui.components.YouTubeApiNoticeCard
 import com.example.ui.theme.BoothAccentPurple
 import com.example.ui.theme.BoothBackground
 import com.example.ui.theme.BoothCream
@@ -80,26 +84,37 @@ import com.example.ui.theme.BoothGlowPurple
 fun DiscoverScreen(
     currentArtist: ArtistProfile,
     viewModel: BoothViewModel,
+    activeAudioTrackId: String?,
+    onPlayPersistentAudio: (MediaPost, List<MediaPost>) -> Unit,
+    onOpenNearby: () -> Unit,
+    onOpenUpload: () -> Unit,
     onOpenArtist: (String) -> Unit,
-    onOpenComments: (MediaPost) -> Unit
+    onOpenComments: (MediaPost) -> Unit,
+    onOpenFeedback: (MediaPost) -> Unit,
+    onOpenPlaylist: (MediaPost) -> Unit,
+    onOpenReport: (MediaPost) -> Unit
 ) {
     val postsState by viewModel.publicPostsState.collectAsStateWithLifecycle()
     val artistsState by viewModel.discoverableArtistsState.collectAsStateWithLifecycle()
     val likedIds by viewModel.likedPostIdsState.collectAsStateWithLifecycle()
+    val savedIds by viewModel.savedPostIdsState.collectAsStateWithLifecycle()
     val followingIds by viewModel.followingIdsState.collectAsStateWithLifecycle()
     val activePostId by viewModel.activePlayingPostId.collectAsStateWithLifecycle()
 
     var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var selectedTab by remember { mutableStateOf("Popular") }
+    var selectedRadar by remember { mutableStateOf("For You") }
 
-    val discoverTabs = remember { listOf("Popular", "Latest") + BoothConstants.Genres }
+    val radarTabs = remember {
+        listOf("For You", "Recently Dropped") + BoothConstants.UndergroundRadarGenres
+    }
 
     BoothAmbientBackground {
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Branded Underground Discovery Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -111,22 +126,31 @@ fun DiscoverScreen(
                 horizontalArrangement = Arrangement.spacedBy(BoothDimens.ButtonSpacing),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                BoothLogoMark(size = 34.dp)
                 Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.culture_badge),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BoothAccentPurple,
+                        maxLines = 1
+                    )
                     Text(
                         text = "Discover",
                         style = MaterialTheme.typography.headlineLarge,
                         color = BoothCream
                     )
-                    Text(
-                        text = "Find your favorite sound & creators",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
 
                 BoothFrostedCircleButton(
+                    icon = Icons.Rounded.LocationOn,
+                    contentDescription = "Nearby artists radar",
+                    onClick = onOpenNearby,
+                    modifier = Modifier.testTag("discover_nearby_button")
+                )
+
+                BoothFrostedCircleButton(
                     icon = if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
-                    contentDescription = "Search artists or titles",
+                    contentDescription = "Search artists or tracks",
                     onClick = {
                         showSearch = !showSearch
                         if (!showSearch) searchQuery = ""
@@ -138,22 +162,14 @@ fun DiscoverScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search artists, usernames, or track titles...") },
+                    placeholder = { Text("Search artists, genres, or unreleased drops...") },
                     leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Clear search",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     },
@@ -173,7 +189,7 @@ fun DiscoverScreen(
                 )
             }
 
-            // Underlined minimalist text tabs with consistent button spacing
+            // Underground Radar Tabs
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -181,13 +197,13 @@ fun DiscoverScreen(
                 contentPadding = PaddingValues(horizontal = BoothDimens.ScreenHorizontalPadding, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(BoothDimens.ButtonSpacing)
             ) {
-                items(discoverTabs) { tab ->
-                    val selected = selectedTab == tab
+                items(radarTabs) { tab ->
+                    val selected = selectedRadar == tab
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .clip(MaterialTheme.shapes.small)
-                            .clickable { selectedTab = tab }
+                            .clickable { selectedRadar = tab }
                             .padding(horizontal = 8.dp, vertical = 8.dp)
                     ) {
                         Text(
@@ -234,82 +250,131 @@ fun DiscoverScreen(
                 is UiState.Success -> {
                     val query = searchQuery.trim().lowercase()
                     val allPosts = state.data
-                    val selectedGenre = if (selectedTab != "Popular" && selectedTab != "Latest") selectedTab else null
+                    val selectedGenre = if (selectedRadar != "For You" && selectedRadar != "Recently Dropped") selectedRadar else null
 
-                    val filteredPosts = remember(allPosts, query, selectedTab) {
+                    val filteredPosts = remember(allPosts, query, selectedRadar, followingIds, likedIds, currentArtist) {
                         val base = allPosts.filter { post ->
                             val matchesGenre = selectedGenre == null || post.genre.equals(selectedGenre, ignoreCase = true)
                             val matchesQuery = query.isEmpty() ||
                                 post.title.lowercase().contains(query) ||
                                 post.authorUsername.lowercase().contains(query) ||
                                 post.authorName.lowercase().contains(query) ||
+                                post.genre.lowercase().contains(query) ||
                                 post.hashtags.any { it.lowercase().contains(query) }
                             matchesGenre && matchesQuery
                         }
-                        if (selectedTab == "Popular") {
-                            base.sortedByDescending { (it.likesCount * 2L) + it.commentsCount }
+                        if (selectedRadar == "For You") {
+                            viewModel.rankRelevantPosts(base, currentArtist, followingIds, likedIds)
                         } else {
-                            base
+                            base.sortedByDescending { it.createdAt?.seconds ?: 0L }
                         }
                     }
 
-                    val trendingShowcase = remember(allPosts, selectedGenre, query) {
-                        allPosts.filter { post ->
-                            val matchesGenre = selectedGenre == null || post.genre.equals(selectedGenre, ignoreCase = true)
-                            val matchesQuery = query.isEmpty() ||
-                                post.title.lowercase().contains(query) ||
-                                post.authorUsername.lowercase().contains(query)
-                            matchesGenre && matchesQuery
-                        }.sortedByDescending { (it.likesCount * 2L) + it.commentsCount }
-                            .take(6)
+                    val hiddenGems = remember(allPosts, query) {
+                        val source = if (query.isEmpty()) allPosts else allPosts.filter {
+                            it.title.lowercase().contains(query) || it.authorName.lowercase().contains(query)
+                        }
+                        viewModel.findHiddenGems(source).take(6)
                     }
 
                     val allArtists = (artistsState as? UiState.Success)?.data ?: emptyList()
-                    val likesByAuthor = remember(allPosts) {
-                        allPosts.groupBy { it.authorId }
-                            .mapValues { (_, list) -> list.sumOf { it.likesCount } }
-                    }
-                    val popularArtists = remember(allArtists, likesByAuthor, query, selectedGenre) {
-                        allArtists.filter { artist ->
-                            val matchesGenre = selectedGenre == null || artist.preferredGenres.any { it.equals(selectedGenre, ignoreCase = true) }
-                            val matchesQuery = query.isEmpty() ||
-                                artist.username.lowercase().contains(query) ||
-                                artist.artistName.lowercase().contains(query) ||
-                                artist.city.lowercase().contains(query)
-                            matchesGenre && matchesQuery
-                        }.sortedByDescending { (likesByAuthor[it.userId] ?: 0L) * 2L + it.uploadsCount }
+                    val risingArtists = remember(allArtists, allPosts, currentArtist, followingIds, query) {
+                        val ranked = viewModel.rankRelevantArtists(allArtists, allPosts, currentArtist, followingIds)
+                        if (query.isEmpty()) ranked
+                        else ranked.filter {
+                            it.artistName.lowercase().contains(query) ||
+                                it.username.lowercase().contains(query) ||
+                                it.city.lowercase().contains(query)
+                        }
                     }
 
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
                             .widthIn(max = 680.dp),
-                        contentPadding = PaddingValues(top = 8.dp, bottom = BoothDimens.BottomBarClearance),
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 152.dp),
                         verticalArrangement = Arrangement.spacedBy(BoothDimens.SectionSpacing)
                     ) {
-                        // Tall Portrait Showcase Cards
-                        if (trendingShowcase.isNotEmpty()) {
-                            item {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = BoothDimens.ScreenHorizontalPadding),
-                                    horizontalArrangement = Arrangement.spacedBy(BoothDimens.ButtonSpacing)
-                                ) {
-                                    items(trendingShowcase, key = { "showcase_${it.id}" }) { post ->
-                                        TrendingShowcaseCard(
-                                            post = post,
-                                            onClick = { onOpenArtist(post.authorId) }
+                        // Tagline Hero Banner
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = BoothDimens.ScreenHorizontalPadding)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(BoothGlowPurple.copy(alpha = 0.55f), Color(0xFF15121B))
                                         )
+                                    )
+                                    .border(1.dp, BoothAccentPurple.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
+                                    .padding(16.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.tagline),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = BoothCream
+                                    )
+                                    Text(
+                                        text = "Unreleased demos, underground hip-hop, Desi drill & raw community feedback.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        // Hidden Gems Showcase Strip
+                        if (hiddenGems.isNotEmpty() && selectedRadar == "For You") {
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(BoothDimens.ElementSpacing)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = BoothDimens.ScreenHorizontalPadding),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Hidden Gems",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = BoothCream
+                                        )
+                                        Text(
+                                            text = "High signal • Low exposure",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = BoothAccentPurple
+                                        )
+                                    }
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = BoothDimens.ScreenHorizontalPadding),
+                                        horizontalArrangement = Arrangement.spacedBy(BoothDimens.ButtonSpacing)
+                                    ) {
+                                        items(hiddenGems, key = { "gem_${it.id}" }) { post ->
+                                            HiddenGemCard(
+                                                post = post,
+                                                onPlay = {
+                                                    if (post.mediaType == MediaPost.MEDIA_TYPE_AUDIO) {
+                                                        onPlayPersistentAudio(post, hiddenGems)
+                                                    } else {
+                                                        onOpenArtist(post.authorId)
+                                                    }
+                                                },
+                                                onOpenArtist = { onOpenArtist(post.authorId) }
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        // Popular Artists
-                        if (popularArtists.isNotEmpty()) {
+                        // Rising Artists
+                        if (risingArtists.isNotEmpty()) {
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(BoothDimens.ElementSpacing)) {
                                     Text(
-                                        text = "Popular Artists",
+                                        text = "Rising Artists",
                                         style = MaterialTheme.typography.titleLarge,
                                         color = BoothCream,
                                         modifier = Modifier.padding(horizontal = BoothDimens.ScreenHorizontalPadding)
@@ -318,10 +383,9 @@ fun DiscoverScreen(
                                         contentPadding = PaddingValues(horizontal = BoothDimens.ScreenHorizontalPadding),
                                         horizontalArrangement = Arrangement.spacedBy(BoothDimens.ButtonSpacing)
                                     ) {
-                                        items(popularArtists, key = { it.userId }) { artist ->
-                                            PopularArtistCard(
+                                        items(risingArtists, key = { it.userId }) { artist ->
+                                            RisingArtistCard(
                                                 artist = artist,
-                                                totalLikes = likesByAuthor[artist.userId] ?: artist.totalLikesReceived,
                                                 onClick = { onOpenArtist(artist.userId) }
                                             )
                                         }
@@ -330,10 +394,14 @@ fun DiscoverScreen(
                             }
                         }
 
-                        // Recommended For You / Recently Uploaded
+                        // Feed Section Header
                         item {
                             Text(
-                                text = if (selectedTab == "Popular") "Recommended For You" else "Recently Uploaded",
+                                text = when (selectedRadar) {
+                                    "For You" -> "For You"
+                                    "Recently Dropped" -> "Recently Dropped"
+                                    else -> "Underground Radar • $selectedRadar"
+                                },
                                 style = MaterialTheme.typography.titleLarge,
                                 color = BoothCream,
                                 modifier = Modifier.padding(horizontal = BoothDimens.ScreenHorizontalPadding)
@@ -346,29 +414,45 @@ fun DiscoverScreen(
                                     BoothEmptyState(
                                         icon = Icons.Rounded.Explore,
                                         title = stringResource(R.string.empty_discover_title),
-                                        subtitle = "Try clearing the search filter or choosing another tab."
+                                        subtitle = "Be the first to drop an unreleased track in this lane.",
+                                        actionLabel = "Upload Drop",
+                                        onAction = onOpenUpload
                                     )
                                 }
                             }
                         } else {
-                            items(filteredPosts, key = { "recent_${it.id}" }) { post ->
+                            items(filteredPosts, key = { "discover_${it.id}" }) { post ->
                                 val isLiked = post.id in likedIds
+                                val isSaved = post.id in savedIds
                                 val isFollowingAuthor = post.authorId in followingIds
                                 Box(modifier = Modifier.padding(horizontal = BoothDimens.ScreenHorizontalPadding)) {
                                     BoothPostCard(
                                         post = post,
                                         currentUserId = currentArtist.userId,
                                         isLiked = isLiked,
+                                        isSaved = isSaved,
                                         isFollowingAuthor = isFollowingAuthor,
                                         onFollowClick = { viewModel.toggleFollow(post.authorId, isFollowingAuthor) },
-                                        isActiveTrack = activePostId == post.id,
+                                        isActiveTrack = activePostId == post.id || activeAudioTrackId == post.id,
                                         onRequestPlay = { viewModel.setActivePlayingPost(it) },
+                                        onPlayPersistentAudio = { track -> onPlayPersistentAudio(track, filteredPosts) },
                                         onArtistClick = onOpenArtist,
                                         onLikeClick = { viewModel.toggleLike(post, isLiked) },
+                                        onSaveClick = { viewModel.toggleSave(post, isSaved) },
+                                        onFeedbackClick = { onOpenFeedback(post) },
+                                        onAddToPlaylistClick = { onOpenPlaylist(post) },
+                                        onReportClick = { onOpenReport(post) },
                                         onCommentClick = { onOpenComments(post) },
                                         onDeleteClick = { viewModel.deletePost(post) }
                                     )
                                 }
+                            }
+                        }
+
+                        // Honest YouTube Integration Note
+                        item {
+                            Box(modifier = Modifier.padding(horizontal = BoothDimens.ScreenHorizontalPadding)) {
+                                YouTubeApiNoticeCard()
                             }
                         }
                     }
@@ -379,18 +463,19 @@ fun DiscoverScreen(
 }
 
 @Composable
-private fun TrendingShowcaseCard(
+private fun HiddenGemCard(
     post: MediaPost,
-    onClick: () -> Unit
+    onPlay: () -> Unit,
+    onOpenArtist: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .width(136.dp)
-            .height(188.dp)
+            .width(152.dp)
+            .height(194.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(BoothBackground)
             .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
+            .clickable(onClick = onOpenArtist)
     ) {
         if (!post.thumbnailData.isNullOrBlank()) {
             BoothThumbnailImage(
@@ -413,26 +498,25 @@ private fun TrendingShowcaseCard(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.45f to Color.Black.copy(alpha = 0.25f),
-                        1.0f to Color.Black.copy(alpha = 0.88f)
+                        0.45f to Color.Black.copy(alpha = 0.28f),
+                        1.0f to Color.Black.copy(alpha = 0.9f)
                     )
                 )
         )
 
-        Surface(
-            shape = CircleShape,
-            color = Color.Black.copy(alpha = 0.55f),
+        IconButton(
+            onClick = onPlay,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(8.dp)
+                .padding(6.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.6f))
         ) {
             Icon(
-                imageVector = if (post.mediaType == MediaPost.MEDIA_TYPE_VIDEO) Icons.Rounded.Videocam else Icons.Rounded.Audiotrack,
-                contentDescription = post.mediaType,
-                tint = BoothAccentPurple,
-                modifier = Modifier
-                    .padding(6.dp)
-                    .size(14.dp)
+                imageVector = if (post.mediaType == MediaPost.MEDIA_TYPE_VIDEO) Icons.Rounded.Videocam else Icons.Rounded.PlayArrow,
+                contentDescription = "Play gem",
+                tint = BoothCream,
+                modifier = Modifier.size(18.dp)
             )
         }
 
@@ -442,6 +526,12 @@ private fun TrendingShowcaseCard(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
+            Text(
+                text = BoothConstants.trackTypeLabel(post.trackType).uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = BoothAccentPurple,
+                maxLines = 1
+            )
             Text(
                 text = post.title,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -457,15 +547,10 @@ private fun TrendingShowcaseCard(
                 overflow = TextOverflow.Ellipsis
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Favorite,
-                    contentDescription = null,
-                    tint = BoothAccentPurple,
-                    modifier = Modifier.size(11.dp)
-                )
+                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = BoothAccentPurple, modifier = Modifier.size(11.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "${post.likesCount} Likes",
+                    text = "${post.likesCount} • ${post.feedbackCount} reviews",
                     style = MaterialTheme.typography.labelSmall,
                     color = BoothCream
                 )
@@ -475,9 +560,8 @@ private fun TrendingShowcaseCard(
 }
 
 @Composable
-private fun PopularArtistCard(
+private fun RisingArtistCard(
     artist: ArtistProfile,
-    totalLikes: Long,
     onClick: () -> Unit
 ) {
     Surface(
@@ -494,9 +578,7 @@ private fun PopularArtistCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    Brush.verticalGradient(
-                        listOf(BoothGlowPurple.copy(alpha = 0.2f), Color.Transparent)
-                    )
+                    Brush.verticalGradient(listOf(BoothGlowPurple.copy(alpha = 0.22f), Color.Transparent))
                 )
         ) {
             Column(
@@ -523,21 +605,21 @@ private fun PopularArtistCard(
                     BoothSparkleBadge(size = 10.dp)
                 }
                 Text(
-                    text = "@${artist.username}",
+                    text = BoothConstants.accountTypeLabel(artist.accountType),
                     style = MaterialTheme.typography.labelSmall,
                     color = BoothAccentPurple,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 1
                 )
                 GenreBadge(
                     genre = artist.preferredGenres.firstOrNull() ?: artist.category,
                     highlighted = true
                 )
                 Text(
-                    text = "${artist.uploadsCount} drops • $totalLikes likes",
+                    text = "${artist.followersCount} followers • ${artist.city}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
