@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -30,18 +32,21 @@ import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -58,12 +63,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -84,14 +94,19 @@ import com.example.data.remote.BoothRepository
 import com.example.ui.BoothViewModel
 import com.example.ui.UiState
 import com.example.ui.components.AddToPlaylistSheet
+import com.example.ui.components.BoothCrownDoodle
 import com.example.ui.components.BoothEmptyState
 import com.example.ui.components.BoothExpandedPlayerSheet
+import com.example.ui.components.BoothLogoMark
 import com.example.ui.components.BoothMiniPlayerBar
+import com.example.ui.components.BoothSparkleBadge
+import com.example.ui.components.BoothTrackArtwork
 import com.example.ui.components.CommentsBottomSheet
 import com.example.ui.components.ReportContentSheet
 import com.example.ui.components.StructuredFeedbackSheet
 import com.example.ui.components.YouTubeEmbedSheet
 import com.example.ui.player.BoothAudioPlayerManager
+import com.example.ui.player.PlayerUiState
 import com.example.ui.screens.ArtistDetailScreen
 import com.example.ui.screens.ArtistProfileFormScreen
 import com.example.ui.screens.CommunityScreen
@@ -101,9 +116,15 @@ import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.TheDropScreen
 import com.example.ui.screens.UploadScreen
 import com.example.ui.theme.BoothAccentPurple
+import com.example.ui.theme.BoothAccentPurpleBright
+import com.example.ui.theme.BoothAccentPurpleContainer
 import com.example.ui.theme.BoothBackground
 import com.example.ui.theme.BoothCream
-import com.example.ui.theme.BoothDimens
+import com.example.ui.theme.BoothGlowPurple
+import com.example.ui.theme.BoothNeonPurple
+import com.example.ui.theme.BoothSidebarBg
+import com.example.ui.theme.BoothSurfaceElevated
+import com.example.ui.theme.BoothSurfaceStroke
 import com.example.ui.theme.BoothTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -136,6 +157,14 @@ private val primaryTabs = listOf(
     BoothTab(BoothRoutes.DROP, R.string.nav_drop, Icons.Rounded.EmojiEvents, Icons.Outlined.EmojiEvents, "tab_drop"),
     BoothTab(BoothRoutes.UPLOAD, R.string.nav_upload, Icons.Rounded.Add, Icons.Rounded.Add, "tab_upload"),
     BoothTab(BoothRoutes.COMMUNITY, R.string.nav_community, Icons.Rounded.Forum, Icons.Outlined.Forum, "tab_community"),
+    BoothTab(BoothRoutes.PROFILE, R.string.nav_profile, Icons.Rounded.Person, Icons.Outlined.Person, "tab_profile")
+)
+
+private val sidebarTabs = listOf(
+    BoothTab(BoothRoutes.DISCOVER, R.string.nav_discover, Icons.Rounded.Explore, Icons.Outlined.Explore, "tab_discover"),
+    BoothTab(BoothRoutes.DROP, R.string.nav_drop, Icons.Rounded.EmojiEvents, Icons.Outlined.EmojiEvents, "tab_drop"),
+    BoothTab(BoothRoutes.COMMUNITY, R.string.nav_community, Icons.Rounded.Forum, Icons.Outlined.Forum, "tab_community"),
+    BoothTab(BoothRoutes.UPLOAD, R.string.nav_upload, Icons.Rounded.Upload, Icons.Outlined.Upload, "tab_upload"),
     BoothTab(BoothRoutes.PROFILE, R.string.nav_profile, Icons.Rounded.Person, Icons.Outlined.Person, "tab_profile")
 )
 
@@ -293,7 +322,6 @@ private fun BoothMainNavigation(
     }
 
     val openYouTubeEmbed: (String) -> Unit = { videoId ->
-        // Policy compliance: stop Booth audio player whenever official YouTube embed opens
         playerManager.pauseForExternalPlayback()
         viewModel.setActivePlayingPost(null)
         activeYouTubeVideoId = videoId
@@ -363,7 +391,7 @@ private fun BoothMainNavigation(
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize().background(BoothBackground)
     ) {
-        val useRail = maxWidth >= 600.dp
+        val useSidebar = maxWidth >= 600.dp
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -374,8 +402,8 @@ private fun BoothMainNavigation(
                     hostState = snackbarHostState,
                     modifier = Modifier.padding(
                         bottom = when {
-                            !useRail && isTopLevelRoute && playerState.currentTrack != null -> 156.dp
-                            !useRail && isTopLevelRoute -> 88.dp
+                            !useSidebar && isTopLevelRoute && playerState.currentTrack != null -> 156.dp
+                            !useSidebar && isTopLevelRoute -> 88.dp
                             else -> 0.dp
                         }
                     )
@@ -388,36 +416,14 @@ private fun BoothMainNavigation(
                     .padding(top = innerPadding.calculateTopPadding())
             ) {
                 Row(modifier = Modifier.fillMaxSize()) {
-                    if (useRail && isTopLevelRoute) {
-                        NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
-                            primaryTabs.forEach { tab ->
-                                val selected = currentRoute == tab.route
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = { navigateToTab(tab.route) },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = stringResource(tab.labelRes)
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = stringResource(tab.labelRes),
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    },
-                                    colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = BoothCream,
-                                        selectedTextColor = BoothCream,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    modifier = Modifier.testTag(tab.testTag)
-                                )
-                            }
-                        }
+                    if (useSidebar && isTopLevelRoute) {
+                        BoothDesktopSidebar(
+                            currentRoute = currentRoute,
+                            playerState = playerState,
+                            playerManager = playerManager,
+                            onNavigate = navigateToTab,
+                            onOpenTastemaker = { navigateToTab(BoothRoutes.PROFILE) }
+                        )
                     }
 
                     NavHost(
@@ -432,7 +438,9 @@ private fun BoothMainNavigation(
                                 activeAudioTrackId = if (playerState.isPlaying) playerState.currentTrack?.id else null,
                                 onPlayPersistentAudio = playPersistentAudio,
                                 onOpenNearby = { navController.navigate(BoothRoutes.NEARBY) },
+                                onOpenDrop = { navigateToTab(BoothRoutes.DROP) },
                                 onOpenUpload = { navigateToTab(BoothRoutes.UPLOAD) },
+                                onOpenProfile = { navigateToTab(BoothRoutes.PROFILE) },
                                 onOpenArtist = openArtist,
                                 onOpenComments = { commentsPost = it },
                                 onOpenFeedback = { feedbackPost = it },
@@ -447,21 +455,28 @@ private fun BoothMainNavigation(
                                 onPlayPersistentAudio = playPersistentAudio,
                                 onOpenArtist = openArtist,
                                 onOpenFeedback = { feedbackPost = it },
-                                onOpenUpload = { navigateToTab(BoothRoutes.UPLOAD) }
+                                onOpenUpload = { navigateToTab(BoothRoutes.UPLOAD) },
+                                onOpenNearby = { navController.navigate(BoothRoutes.NEARBY) },
+                                onOpenProfile = { navigateToTab(BoothRoutes.PROFILE) }
                             )
                         }
                         composable(BoothRoutes.COMMUNITY) {
                             CommunityScreen(
                                 currentArtist = currentArtist,
                                 viewModel = viewModel,
-                                onOpenArtist = openArtist
+                                onOpenArtist = openArtist,
+                                onPlayPersistentAudio = playPersistentAudio,
+                                onOpenNearby = { navController.navigate(BoothRoutes.NEARBY) },
+                                onOpenProfile = { navigateToTab(BoothRoutes.PROFILE) }
                             )
                         }
                         composable(BoothRoutes.UPLOAD) {
                             UploadScreen(
                                 currentArtist = currentArtist,
                                 viewModel = viewModel,
-                                onPublished = { navigateToTab(BoothRoutes.DISCOVER) }
+                                onPublished = { navigateToTab(BoothRoutes.DISCOVER) },
+                                onOpenNearby = { navController.navigate(BoothRoutes.NEARBY) },
+                                onOpenProfile = { navigateToTab(BoothRoutes.PROFILE) }
                             )
                         }
                         composable(BoothRoutes.NEARBY) {
@@ -516,28 +531,255 @@ private fun BoothMainNavigation(
                     }
                 }
 
-                // Bottom Overlay: Persistent Mini-Player + 5-Tab Floating Navigation Bar
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (playerState.currentTrack != null) {
-                        BoothMiniPlayerBar(
-                            playerState = playerState,
-                            playerManager = playerManager,
-                            modifier = Modifier.widthIn(max = 520.dp)
+                // Compact Bottom Overlay: Persistent Mini-Player + 5-Tab Floating Navigation Bar
+                if (!useSidebar) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (playerState.currentTrack != null) {
+                            BoothMiniPlayerBar(
+                                playerState = playerState,
+                                playerManager = playerManager,
+                                modifier = Modifier.widthIn(max = 520.dp)
+                            )
+                        }
+                        if (isTopLevelRoute) {
+                            FloatingBoothBottomBar(
+                                currentRoute = currentRoute,
+                                onNavigate = navigateToTab
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoothDesktopSidebar(
+    currentRoute: String?,
+    playerState: PlayerUiState,
+    playerManager: BoothAudioPlayerManager,
+    onNavigate: (String) -> Unit,
+    onOpenTastemaker: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(224.dp)
+            .fillMaxHeight()
+            .background(BoothSidebarBg)
+            .border(width = 1.dp, color = BoothSurfaceStroke.copy(alpha = 0.65f))
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 14.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
+            // BOOTH Brand Mark
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(horizontal = 6.dp)
+            ) {
+                BoothLogoMark(size = 36.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "BOOTH",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp
+                        ),
+                        color = BoothCream
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    BoothSparkleBadge(size = 11.dp)
+                }
+            }
+
+            // Navigation Pills
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                sidebarTabs.forEach { tab ->
+                    val selected = currentRoute == tab.route
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (selected) {
+                                    Brush.horizontalGradient(
+                                        listOf(BoothAccentPurpleContainer, BoothGlowPurple.copy(alpha = 0.55f))
+                                    )
+                                } else {
+                                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                }
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) BoothAccentPurpleBright.copy(alpha = 0.55f) else Color.Transparent,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable { onNavigate(tab.route) }
+                            .padding(horizontal = 14.dp)
+                            .testTag(tab.testTag),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = stringResource(tab.labelRes),
+                            tint = if (selected) BoothCream else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = stringResource(tab.labelRes),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = if (selected) BoothCream else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (!useRail && isTopLevelRoute) {
-                        FloatingBoothBottomBar(
-                            currentRoute = currentRoute,
-                            onNavigate = navigateToTab
-                        )
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // "Become a Tastemaker" Card matching Reference Board 2
+            Surface(
+                color = Color.Transparent,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(BoothGlowPurple.copy(alpha = 0.52f), BoothSurfaceElevated)
+                        ),
+                        RoundedCornerShape(18.dp)
+                    )
+                    .border(1.dp, BoothAccentPurple.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(onClick = onOpenTastemaker)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BoothCrownDoodle(
+                        modifier = Modifier.size(width = 30.dp, height = 22.dp),
+                        color = BoothAccentPurpleBright,
+                        strokeWidth = 2.2.dp
+                    )
+                    Text(
+                        text = "Become a\nTastemaker",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = BoothCream,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Discover. Review. Lead.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            // Bottom-left compact mini player matching Reference Boards 1 & 2
+            if (playerState.currentTrack != null) {
+                val track = playerState.currentTrack
+                Surface(
+                    color = BoothSurfaceElevated,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, BoothAccentPurple.copy(alpha = 0.42f), RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { playerManager.setExpanded(true) }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            BoothTrackArtwork(
+                                thumbnailData = track.thumbnailData,
+                                seedKey = track.id,
+                                contentDescription = track.title,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = BoothCream,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = track.authorName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { playerManager.skipPrevious() },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.SkipPrevious,
+                                    contentDescription = "Previous",
+                                    tint = BoothCream,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { playerManager.togglePlayPause() },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(BoothNeonPurple)
+                            ) {
+                                Icon(
+                                    imageVector = if (playerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playerState.isPlaying) "Pause" else "Play",
+                                    tint = BoothCream,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { playerManager.skipNext() },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.SkipNext,
+                                    contentDescription = "Next",
+                                    tint = BoothCream,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -552,14 +794,14 @@ private fun FloatingBoothBottomBar(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = Color(0xEC1A1820),
+        color = Color(0xF012101A),
         shape = RoundedCornerShape(36.dp),
         tonalElevation = 8.dp,
         shadowElevation = 14.dp,
         modifier = modifier
-            .widthIn(max = 400.dp)
+            .widthIn(max = 420.dp)
             .fillMaxWidth()
-            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(36.dp))
+            .border(1.dp, BoothSurfaceStroke, RoundedCornerShape(36.dp))
     ) {
         Row(
             modifier = Modifier
@@ -575,8 +817,14 @@ private fun FloatingBoothBottomBar(
                         modifier = Modifier
                             .size(50.dp)
                             .clip(CircleShape)
-                            .background(if (selected) BoothAccentPurple else BoothCream)
-                            .border(2.dp, BoothAccentPurple.copy(alpha = 0.35f), CircleShape)
+                            .background(
+                                Brush.linearGradient(listOf(BoothNeonPurple, BoothAccentPurpleBright))
+                            )
+                            .border(
+                                1.5.dp,
+                                if (selected) BoothCream else BoothAccentPurpleBright.copy(alpha = 0.55f),
+                                CircleShape
+                            )
                             .clickable { onNavigate(tab.route) }
                             .testTag(tab.testTag),
                         contentAlignment = Alignment.Center
@@ -584,7 +832,7 @@ private fun FloatingBoothBottomBar(
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = stringResource(tab.labelRes),
-                            tint = if (selected) BoothCream else BoothBackground,
+                            tint = BoothCream,
                             modifier = Modifier.size(26.dp)
                         )
                     }
@@ -620,13 +868,14 @@ private fun FloatingTabIcon(
                 tint = if (selected) BoothCream else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(22.dp)
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Box(
                 modifier = Modifier
-                    .size(if (selected) 4.dp else 0.dp)
+                    .size(width = if (selected) 16.dp else 0.dp, height = if (selected) 3.dp else 0.dp)
                     .clip(CircleShape)
-                    .background(BoothAccentPurple)
+                    .background(BoothAccentPurpleBright)
             )
         }
     }
 }
+

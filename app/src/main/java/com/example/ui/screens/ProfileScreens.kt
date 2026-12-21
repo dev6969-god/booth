@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Audiotrack
@@ -39,7 +40,6 @@ import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
@@ -108,7 +108,7 @@ import kotlinx.coroutines.flow.firstOrNull
 private enum class ProfileTab(val label: String, val icon: ImageVector) {
     DROPS("Drops", Icons.Rounded.GridView),
     SAVED("Saved", Icons.Rounded.Bookmark),
-    PLAYLISTS("Playlists", Icons.Rounded.QueueMusic),
+    PLAYLISTS("Playlists", Icons.AutoMirrored.Rounded.QueueMusic),
     INSIGHTS("Insights", Icons.Rounded.Insights)
 }
 
@@ -183,7 +183,7 @@ fun ProfileScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 680.dp)
+                    .widthIn(max = 880.dp)
                     .padding(
                         horizontal = BoothDimens.ScreenHorizontalPadding,
                         vertical = BoothDimens.ScreenVerticalPadding
@@ -222,7 +222,7 @@ fun ProfileScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 680.dp),
+                    .widthIn(max = 880.dp),
                 contentPadding = PaddingValues(
                     start = BoothDimens.ScreenHorizontalPadding,
                     end = BoothDimens.ScreenHorizontalPadding,
@@ -377,7 +377,7 @@ fun ProfileScreen(
                         if (playlists.isEmpty()) {
                             item {
                                 BoothEmptyState(
-                                    icon = Icons.Rounded.QueueMusic,
+                                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
                                     title = "No playlists yet",
                                     subtitle = "Create playlists to organize tracks you discover on BOOTH."
                                 )
@@ -635,8 +635,9 @@ private fun ArtistEditorialHeader(
             ArtistAvatar(
                 avatarData = artist.avatarData,
                 displayName = artist.artistName,
-                size = 82.dp,
-                shape = RoundedCornerShape(22.dp)
+                size = 86.dp,
+                shape = CircleShape,
+                borderColor = BoothAccentPurple
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -711,12 +712,12 @@ private fun ArtistEditorialHeader(
                 } else {
                     Surface(
                         shape = CircleShape,
-                        color = if (isFollowing) Color.White.copy(alpha = 0.08f) else BoothCream,
+                        color = if (isFollowing) Color.White.copy(alpha = 0.08f) else BoothAccentPurple,
                         modifier = Modifier
                             .height(BoothDimens.ButtonHeight)
                             .border(
                                 width = 1.dp,
-                                color = if (isFollowing) Color.White.copy(alpha = 0.18f) else BoothCream,
+                                color = if (isFollowing) Color.White.copy(alpha = 0.18f) else BoothAccentPurple,
                                 shape = CircleShape
                             )
                             .clip(CircleShape)
@@ -724,13 +725,13 @@ private fun ArtistEditorialHeader(
                             .testTag("artist_detail_follow_button")
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 20.dp),
+                            modifier = Modifier.padding(horizontal = 24.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (isFollowing) "Following" else "Follow Artist",
+                                text = if (isFollowing) "Following" else "Follow",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = if (isFollowing) BoothCream else BoothBackground
+                                color = BoothCream
                             )
                         }
                     }
